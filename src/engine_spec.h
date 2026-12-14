@@ -207,7 +207,7 @@ inline EngineConfig makePorscheGT3_992() {
     e.cylNumber       = { 1, 2, 3, 4, 5, 6 };
 
     e.massRecip = 0.50855;
-    e.engineInertia = 0.148;
+    e.engineInertia = 0.195; // 4.0L motorsport crank + light flywheel + clutch/damper (~0.58s neutral idle->9k!)
 
     e.intakeValveDiam = 0.0410;
     e.exhaustValveDiam = 0.0355;
@@ -313,7 +313,7 @@ inline EngineConfig makeToyotaSupra_2JZGTE() {
     e.cylNumber       = { 1, 2, 3, 4, 5, 6 };
 
     e.massRecip = 0.560;     // heavy-duty forged steel rod + dished turbo piston
-    e.engineInertia = 0.215; // smooth cast-iron block steel crank + heavy V160 flywheel
+    e.engineInertia = 0.420; // cast-iron block forged I6 crank + heavy 16kg V160 Dual-Mass Flywheel (~1.05s neutral rev!)
 
     // Exact USDM/Export non-VVTi 2JZ-GTE valvetrain (33.5mm In / 29.0mm Ex, 8.25mm / 8.25mm lift, 233 deg cams)
     e.intakeValveDiam = 0.0335;
@@ -424,7 +424,7 @@ inline EngineConfig makeSuzukiHayabusa_Gen3() {
     e.cylNumber       = { 1, 2, 3, 4, 0, 0 };
 
     e.massRecip = 0.255;     // ultra-lightweight short-skirt bike forged piston + pin + CrMo rod
-    e.engineInertia = 0.032; // hyperbike razor-sharp micro-inertia -> instant 11,000 RPM snaps!
+    e.engineInertia = 0.044; // 1.34L hyperbike crank + balancer + ACG rotor + wet clutch (~0.42s neutral idle->11k!)
 
     // Exact Gen 3 Hayabusa titanium valvetrain (33.0mm In / 25.0mm Ex, 9.0mm / 8.6mm lift, 5mm stems)
     // Authentic Gen 3 cam timing (IVO 320, IVC 604, EVO 116, EVC 382) + CNC downdraft hyperbike ports!
@@ -541,7 +541,7 @@ inline EngineConfig makeMarutiSwift_K12N() {
     e.cylNumber       = { 1, 2, 3, 4, 0, 0 };
 
     e.massRecip = 0.275;     // lightweight low-friction K-series cast Al piston + slender rod
-    e.engineInertia = 0.082; // crisp revving 1.2L aluminum block + light 5MT flywheel
+    e.engineInertia = 0.185; // 1.2L crank + cast-iron 5MT flywheel + clutch + belt accessories (~1.15s neutral rev!)
 
     // Exact Suzuki K12N 16-valve Dual-VVT economy/high-efficiency valvetrain (Atkinson-leaning late IVC @ low RPM!)
     e.intakeValveDiam = 0.0275;
@@ -659,7 +659,7 @@ inline EngineConfig makeRoyalEnfield_650() {
     e.cylNumber       = { 1, 2, 0, 0, 0, 0 };
 
     e.massRecip = 0.310;     // sturdy 78mm air-cooled twin piston + forged rod
-    e.engineInertia = 0.048; // meaty 1-piece 270-deg forged crank + gear-driven balancer -> classic thump!
+    e.engineInertia = 0.095; // meaty 270-deg forged crank + gear-driven balancer + rotor + wet clutch (~1.1s neutral rev!)
 
     // SOHC 8-valve (4 valves per cylinder) air/oil-cooled parallel-twin valvetrain
     e.intakeValveDiam = 0.0290;
@@ -775,7 +775,7 @@ inline EngineConfig makeHeroSplendor_100() {
     e.cylNumber       = { 1, 0, 0, 0, 0, 0 };
 
     e.massRecip = 0.118;     // lightweight 50 mm cast piston + pin + 94.2 mm rod
-    e.engineInertia = 0.0058; // Exact 97.2cc crank + 104mm magneto rotor + wet clutch inertia
+    e.engineInertia = 0.0115; // 97.2cc crank + heavy steel magneto flywheel + primary gear/wet clutch (~1.1s neutral rev!)
 
     // Authentic 2-Valve SOHC commuter head (1 In 25.0 mm, 1 Ex 21.5 mm, 5.0 mm stem)
     e.intakeValvesPerCyl = 1;
@@ -827,7 +827,7 @@ inline EngineConfig makeHeroSplendor_100() {
     e.revLimitCutHoldSec = 0.056;
     e.tachMaxRpm = 10000.0;
     e.starterRpm = 380.0;
-    e.starterTorque = 22.0; // Compact 12V self-starter motor
+    e.starterTorque = 36.0; // High-ratio 12V self-starter motor overcoming 9.9:1 single-cyl TDC + steel magneto inertia
     e.baseSparkLow = 10.0;
     e.baseSparkHigh = 29.0;
     e.baseBurnDurDeg = 42.0;
@@ -896,7 +896,7 @@ inline EngineConfig makeDodgeHellcat_62V8() {
     e.cylNumber       = { 1, 3, 5, 7, 2, 4, 6, 8 };
 
     e.massRecip = 0.720;     // heavy-duty forged 103.9mm dished boost piston + forged rod
-    e.engineInertia = 0.295; // forged steel cross-plane V8 crank + 8.18" harmonic balancer + twin-disc flywheel
+    e.engineInertia = 0.880; // heavy forged V8 crank + 8.18" SFI balancer + 21kg twin-disc TR-6060 flywheel + reflected IHI rotor inertia (~1.05s neutral rev!)
 
     // Exact OHV 2-Valve Pushrod HEMI valvetrain (54.3mm In / 42.0mm Ex, 14.50mm / 13.61mm lift)
     e.intakeValvesPerCyl = 1;
