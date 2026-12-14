@@ -873,11 +873,28 @@ float4 PS_Text(PSIn i) : SV_TARGET {
         buttons.push_back({ r, id });
     }
 
-    void addSlider(UiRect r, const char* label, float val01, const char* valTxt, UiSliderId id, Color4 fillCol, float textScale = 1.05f) {
+    void addSlider(UiRect r, const char* label, float val01, const char* valTxt, UiSliderId id, Color4 fillCol,
+                   float textScale = 1.05f, float actualVal01 = -1.0f) {
         addRect(r.x, r.y, r.w, r.h, { 0.072f, 0.086f, 0.115f, 1.0f });
         addRectOutline(r.x, r.y, r.w, r.h, 1.0f, { 0.22f, 0.26f, 0.35f, 1.0f });
-        float fw = std::clamp(val01, 0.0f, 1.0f) * (r.w - 4.0f);
-        if (fw > 1.0f) addRect(r.x + 2.0f, r.y + 2.0f, fw, r.h - 4.0f, { fillCol.r, fillCol.g, fillCol.b, 0.72f });
+        float innerW = r.w - 4.0f;
+        if (actualVal01 >= 0.0f) {
+            // Dual-Layer Throttle Visualization:
+            //   1. Translucent driver pedal target bar + crisp leading-edge tick
+            //   2. Solid bright physical butterfly plate opening bar tracking with real DBW/cable lag & curve!
+            float pedW = std::clamp(val01, 0.0f, 1.0f) * innerW;
+            float pltW = std::clamp(actualVal01, 0.0f, 1.0f) * innerW;
+            if (pedW > 1.0f) {
+                addRect(r.x + 2.0f, r.y + 2.0f, pedW, r.h - 4.0f, { fillCol.r, fillCol.g, fillCol.b, 0.26f });
+                addRect(r.x + 2.0f + pedW - 2.0f, r.y + 2.0f, 2.0f, r.h - 4.0f, { 0.85f, 1.0f, 0.90f, 0.88f });
+            }
+            if (pltW > 1.0f) {
+                addRect(r.x + 2.0f, r.y + 5.0f, pltW, r.h - 10.0f, { fillCol.r, fillCol.g, fillCol.b, 0.84f });
+            }
+        } else {
+            float fw = std::clamp(val01, 0.0f, 1.0f) * innerW;
+            if (fw > 1.0f) addRect(r.x + 2.0f, r.y + 2.0f, fw, r.h - 4.0f, { fillCol.r, fillCol.g, fillCol.b, 0.72f });
+        }
         float ty = r.y + (r.h - ProceduralFontAtlas::BASE_CHAR_H * textScale) * 0.5f;
         addText(r.x + 10.0f, ty, label, textScale, { 0.95f, 0.97f, 1.0f, 1.0f });
         addTextRight(r.x + r.w - 10.0f, ty, valTxt, textScale, { 1.0f, 1.0f, 1.0f, 1.0f });
@@ -1447,9 +1464,17 @@ float4 PS_Text(PSIn i) : SV_TARGET {
         std::snprintf(vStr, sizeof(vStr), "%3.0f%%", dispBrake * 100.0);
         addSlider({ midX + cluW + 10.0f, cy, brkW, 44.0f }, showAutoPedals ? "AUTO BRAKE" : "BRAKE [S]", static_cast<float>(dispBrake), vStr,
                   UiSliderId::Brake, { 0.98f, 0.28f, 0.24f, 1.0f }, 1.00f);
-        std::snprintf(vStr, sizeof(vStr), "%3.0f%%", dispThrottle * 100.0);
-        addSlider({ midX + cluW + brkW + 20.0f, cy, thrW, 44.0f }, showAutoPedals ? "AUTO THROTTLE" : "THROTTLE [SPACE / W]", static_cast<float>(dispThrottle), vStr,
-                  UiSliderId::Throttle, { 0.18f, 0.88f, 0.44f, 1.0f }, 1.04f);
+        char thrTxt[32];
+        double pltPct = std::clamp(snap.throttleActual, 0.0, 1.0) * 100.0;
+        double pedPct = std::clamp(dispThrottle, 0.0, 1.0) * 100.0;
+        if (std::abs(dispThrottle - snap.throttleActual) > 0.035) {
+            std::snprintf(thrTxt, sizeof(thrTxt), "PED %3.0f%% / PLT %2.0f%%", pedPct, pltPct);
+        } else {
+            std::snprintf(thrTxt, sizeof(thrTxt), "%3.0f%% [%s]", pedPct, cfg.isDriveByWire ? "DBW" : "CABLE");
+        }
+        addSlider({ midX + cluW + brkW + 20.0f, cy, thrW, 44.0f }, showAutoPedals ? "AUTO THROTTLE" : "THROTTLE [W/SPC]",
+                  static_cast<float>(dispThrottle), thrTxt,
+                  UiSliderId::Throttle, { 0.18f, 0.88f, 0.44f, 1.0f }, 0.98f, static_cast<float>(snap.throttleActual));
         cy += 58.0f;
 
         // Row 2: Clean 4-Mode Drive Selector

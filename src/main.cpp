@@ -446,12 +446,11 @@ int main(int argc, char** argv) {
 
     if (!verifyDir.empty()) {
         std::filesystem::create_directories(verifyDir);
-        // Stage 0: Dodge Challenger SRT Hellcat 6.2L Supercharged HEMI V8 @ 5,400 RPM WOT!
-        app.ctrl.engineId = EngineId::DodgeHellcat_62V8;
+        // Stage 0: Maruti Swift K12N (Eco DBW 18ms + slow 7.2/s slew) idling, then stomp pedal -> capture mid-lag!
+        app.ctrl.engineId = EngineId::MarutiSwift_K12N;
         app.ctrl.highBoostMode = false;
-        app.ctrl.simMode = SimMode::DynoHold;
-        app.ctrl.dynoHoldRpm = 5400.0;
-        app.ctrl.throttle = 1.0;
+        app.ctrl.simMode = SimMode::FreeRev;
+        app.ctrl.throttle = 0.0;
         app.throttleOwnedBySlider = true;
         app.renderer.activeTab = RightTab::Overview;
         app.renderer.viewMode = 0;
@@ -471,12 +470,21 @@ int main(int argc, char** argv) {
         prevTime = now;
         fpsSmooth += 0.10f * ((1.0f / dt) - fpsSmooth);
 
+        const auto cfgNow = makeEngineConfig(app.ctrl.engineId);
         if (app.activeSlider != UiSliderId::Throttle) {
             if (app.keyThrottle) {
                 app.throttleOwnedBySlider = false;
-                app.ctrl.throttle = std::min(1.0, app.ctrl.throttle + dt * 6.5);
+                // Biomechanical foot / motorcycle twist-grip progression against return spring:
+                //   - Gentle tip-in off 0% (0.60x) for accurate partial-throttle blips & launches
+                //   - Brisk mid-stroke sweep (1.28x), soft bottom-out into floor/stop -> exact pedalTravelOpenSec!
+                double p = std::clamp(app.ctrl.throttle, 0.0, 1.0);
+                double speedFactor = 0.60 + 0.68 * std::sin(p * PI);
+                app.ctrl.throttle = std::min(1.0, p + (dt / std::max(cfgNow.pedalTravelOpenSec, 0.12)) * speedFactor);
             } else if (!app.throttleOwnedBySlider) {
-                app.ctrl.throttle = std::max(0.0, app.ctrl.throttle - dt * 7.5);
+                // Pre-loaded return-spring pedal snapback (faster off WOT, cushioned onto idle stop!)
+                double p = std::clamp(app.ctrl.throttle, 0.0, 1.0);
+                double closeFactor = 0.72 + 0.60 * p;
+                app.ctrl.throttle = std::max(0.0, p - (dt / std::max(cfgNow.pedalTravelCloseSec, 0.10)) * closeFactor);
             }
         }
         if (app.activeSlider != UiSliderId::Brake) {
@@ -515,33 +523,41 @@ int main(int argc, char** argv) {
             app.isRecording, app.isFullscreen, app.host.deviceSampleRate.load(), app.host.bufferFrames.load()
         );
 
-        // Automated Visual Verification Capture Sequence (Hellcat 6.2L V8: Full V8+SC, 90-deg Zoom, Live Dyno Pull)
+        // Automated Visual Verification Capture Sequence (Dual-Layer Pedal vs Physical Butterfly Plate!)
         if (!verifyDir.empty()) {
             double t = std::chrono::duration<double>(now - startTime).count();
-            if (verifyStage == 0 && t > 2.4) {
-                std::string p = verifyDir + "/hellcat_full_v8.bmp";
-                app.renderer.captureBackbufferBMP(p.c_str());
-                printf("[VERIFY 1/3] Hellcat Full V8 + IHI SC: RPM=%.0f Boost=%.2fb Torque=%.1f Nm Power=%.1f PS FPS=%.1f CPU=%.1f%%\n",
-                       snap.rpm, snap.turboBoostBar, snap.torqueNm, snap.powerPS, fpsSmooth, snap.physicsCpuLoadPct);
+            if (verifyStage == 0 && t > 1.15) {
+                // Sudden 0 -> 100% pedal stomp on Swift K12N Eco DBW
+                app.ctrl.throttle = 1.0;
                 verifyStage = 1;
-                app.renderer.viewMode = 1; // TRUE 90-DEG V8 CROSS-SECTION ZOOM!
-                app.ctrl.dynoHoldRpm = 4800.0;
-            } else if (verifyStage == 1 && t > 4.2) {
-                std::string p = verifyDir + "/hellcat_90deg_zoom.bmp";
+            } else if (verifyStage == 1 && ((snap.throttleCmd > 0.90 && snap.throttleActual >= 0.32 && snap.throttleActual <= 0.74) || t > 1.75)) {
+                std::string p = verifyDir + "/throttle_swift_lag.bmp";
                 app.renderer.captureBackbufferBMP(p.c_str());
-                printf("[VERIFY 2/3] Hellcat 90-deg V8 Zoom: RPM=%.0f Boost=%.2fb Torque=%.1f Nm Power=%.1f PS FPS=%.1f\n",
-                       snap.rpm, snap.turboBoostBar, snap.torqueNm, snap.powerPS, fpsSmooth);
+                printf("[VERIFY 1/3] Swift K12N Mid-Opening DBW Lag: PED=%.0f%% PLT=%.0f%% RPM=%.0f FPS=%.1f\n",
+                       snap.throttleCmd * 100.0, snap.throttleActual * 100.0, snap.rpm, fpsSmooth);
                 verifyStage = 2;
-                app.renderer.viewMode = 0;
-                app.renderer.activeTab = RightTab::Dyno;
-                app.ctrl.simMode = SimMode::DynoSweep;
-                app.ctrl.triggerDynoSweep = true;
-            } else if (verifyStage == 2 && t > 16.5) {
-                std::string p = verifyDir + "/hellcat_live_dyno.bmp";
+                // Stage 2: Hellcat 6.2L V8 @ 55% partial pedal (shows OEM progressive p^1.40 pedal-to-plate map!)
+                app.ctrl.engineId = EngineId::DodgeHellcat_62V8;
+                app.ctrl.simMode = SimMode::DynoHold;
+                app.ctrl.dynoHoldRpm = 4200.0;
+                app.ctrl.throttle = 0.55;
+            } else if (verifyStage == 2 && t > 3.2) {
+                std::string p = verifyDir + "/throttle_hellcat_prog.bmp";
                 app.renderer.captureBackbufferBMP(p.c_str());
-                printf("[VERIFY 3/3] Hellcat Live Dyno Pull: RPM=%.0f Torque=%.1f Nm Power=%.1f PS FPS=%.1f\n",
-                       snap.rpm, snap.torqueNm, snap.powerPS, fpsSmooth);
+                printf("[VERIFY 2/3] Hellcat 6.2L Partial Pedal Progression: PED=%.0f%% PLT=%.0f%% RPM=%.0f Boost=%.2fb FPS=%.1f\n",
+                       snap.throttleCmd * 100.0, snap.throttleActual * 100.0, snap.rpm, snap.turboBoostBar, fpsSmooth);
                 verifyStage = 3;
+                // Stage 3: Supra 2JZ (Mechanical Cable) @ 100% WOT settled!
+                app.ctrl.engineId = EngineId::ToyotaSupra_2JZ;
+                app.ctrl.simMode = SimMode::DynoHold;
+                app.ctrl.dynoHoldRpm = 6200.0;
+                app.ctrl.throttle = 1.0;
+            } else if (verifyStage == 3 && t > 5.0) {
+                std::string p = verifyDir + "/throttle_supra_cable.bmp";
+                app.renderer.captureBackbufferBMP(p.c_str());
+                printf("[VERIFY 3/3] Supra 2JZ Mechanical Cable WOT: PED=%.0f%% PLT=%.0f%% RPM=%.0f Boost=%.2fb FPS=%.1f\n",
+                       snap.throttleCmd * 100.0, snap.throttleActual * 100.0, snap.rpm, snap.turboBoostBar, fpsSmooth);
+                verifyStage = 4;
                 app.running = false;
             }
         }

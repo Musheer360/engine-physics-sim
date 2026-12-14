@@ -41,27 +41,30 @@ enum class ExhaustValveMode : int {
     ForceClose = 2
 };
 
-// Physical 2nd-order modal resonator (structural crankcase / valvetrain radiation)
+// Physical 2nd-order constant-peak Bandpass Modal Resonator (ZERO DC leakage!)
+// Exact RBJ bandpass: 0 dB unity peak at freqHz, -inf dB at DC & Nyquist!
 struct ModalResonator {
+    float x1 = 0.0f, x2 = 0.0f;
     float y1 = 0.0f, y2 = 0.0f;
-    float a1 = 0.0f, a2 = 0.0f, gain = 1.0f;
+    float b0 = 0.0f, a1 = 0.0f, a2 = 0.0f;
 
     void configure(float freqHz, float Q, float fs) {
-        float w0 = static_cast<float>(TWO_PI) * freqHz / fs;
-        float alpha = std::sin(w0) / (2.0f * Q);
+        float fc = std::clamp(freqHz, 30.0f, fs * 0.44f);
+        float w0 = static_cast<float>(TWO_PI) * fc / fs;
+        float alpha = std::sin(w0) / (2.0f * std::max(Q, 0.35f));
         float a0 = 1.0f + alpha;
+        b0 = alpha / a0;
         a1 = (-2.0f * std::cos(w0)) / a0;
         a2 = (1.0f - alpha) / a0;
-        gain = (alpha * Q) / a0;
     }
 
     inline float step(float x) noexcept {
-        float y = gain * x - a1 * y1 - a2 * y2;
-        y2 = y1;
-        y1 = y;
+        float y = b0 * (x - x2) - a1 * y1 - a2 * y2;
+        x2 = x1; x1 = x;
+        y2 = y1; y1 = y;
         return y;
     }
-    void reset() { y1 = y2 = 0.0f; }
+    void reset() { x1 = x2 = y1 = y2 = 0.0f; }
 };
 
 // Audited from ange-yaghi/engine-sim: Turbulent thermal-eddy micro-jitter filter
@@ -305,21 +308,32 @@ public:
     double turboBoostPa = 0.0;       // post-intercooler plenum feed gauge pressure (Pa)
     double turboChargeTempK = 298.0; // post-intercooler air temperature (K)
     double turboAngleRad = 0.0;
-    double turboBladePhase = 0.0;    // turbo blade-pass OR supercharger 3-lobe male rotor phase
-    double scFemalePhase = 0.0;      // supercharger 5-lobe female rotor mesh phase
+    double turboBladePhase = 0.0;    // 6-blade compressor BPF phase (Supra 2JZ)
+    double scFemalePhase = 0.0;      // exact 3:5 locked twin-screw lobe-passing phase (Hellcat V8)
+    double scMaleShaftPhase = 0.0;   // 1x male rotor shaft eccentricity order (f_LPF / 3)
+    double turboShaftPhase1 = 0.0;   // CT12B Turbo #1 1x synchronous shaft whistle phase
+    double turboShaftPhase2 = 0.0;   // Sequential CT12B Turbo #2 slightly detuned shaft phase
+    double turboSubPhase = 0.0;      // Sub-synchronous tip-leakage vortex phase (~0.52x shaft)
+    double bovFlutterPhase = 0.0;    // Decelerating compressor-surge flutter phase (Stage-2 STUTUTU!)
+    float  scJitterLp = 0.0f;        // Band-limited aero-turbulence micro-jitter for organic whine/spool
     double scBypassOpen = 1.0;       // [0..1] electronic bypass flap (open at idle, slams shut at WOT!)
     double scParasiticTorque = 0.0;  // real belt-driven crankshaft compression work load (Nm, ~80 hp @ 6,200 RPM!)
     double bovTimer = 0.0;
     double bovPeakBoostBar = 0.0;
     float  bovVentLevel = 0.0f;
     float  bovLpNoise = 0.0f;
+    bool   bovResIsFlutter = false;
     double exhMassFlowSmooth = 0.0;
 
     // DME Engine Management State (Real-World Slow Linear IACV + Fast Spark-Torque Idle Stabilizer!)
     double iacvIntegral = 0.42;
     double iacvActual = 0.42;
     double mainThrottleActual = 0.0;
+    double mainThrottleVel = 0.0;    // 2nd-order physical butterfly angular velocity (1/s)
     double throttleActual = 0.02;
+    static constexpr int THR_DELAY_CAP = 2048; // up to 21.3 ms ECU APPS/DBW transport delay @ 96 kHz
+    std::array<float, THR_DELAY_CAP> thrDelayRing{};
+    int    thrDelayIdx = 0;
     double prevRpm = 850.0;
     double rpmRevSmooth = 850.0;     // 12 ms revolution-averaged RPM for clean ECU rev limiter (ignores 450 Hz crank ripple!)
     double rpmFastSmooth = 850.0;
@@ -368,6 +382,9 @@ public:
     // Physical Acoustic Pipeline (96 kHz 1D-CFD + Ange-Audited Butterworth/Jitter/Flow + 48 kHz AVX2 Physical FIR Convolver)
     ModalResonator blockModes[3];
     ModalResonator valveModes[2];
+    ModalResonator scBody1, scBody2, scAirBp; // IHI aluminum housing formants & helical inlet-air shear
+    ModalResonator turboAirBp, bovRes;        // CT12B compressor suction & charge-pipe BOV/surge resonator
+    AcousticDelayLine<128> fiStereoDelay;     // 0.28 ms physical snout / twin-turbo stereo micro-width
     TurbulentJitterFilter jitterL, jitterR;
     ButterworthLP2 airNoiseBtL, airNoiseBtR;
     ButterworthLP2 exhAaL, exhAaR;
@@ -425,7 +442,10 @@ public:
         iacvIntegral = cfg.iacvInit;
         iacvActual = cfg.iacvInit;
         mainThrottleActual = 0.0;
+        mainThrottleVel = 0.0;
         throttleActual = 0.02;
+        thrDelayRing.fill(0.0f);
+        thrDelayIdx = 0;
         prevRpm = startRunning ? cfg.idleRpm : 0.0;
         rpmRevSmooth = prevRpm;
         rpmFastSmooth = prevRpm;
@@ -476,12 +496,19 @@ public:
         turboAngleRad = 0.0;
         turboBladePhase = 0.0;
         scFemalePhase = 0.0;
+        scMaleShaftPhase = 0.0;
+        turboShaftPhase1 = 0.0;
+        turboShaftPhase2 = 0.0;
+        turboSubPhase = 0.0;
+        bovFlutterPhase = 0.0;
+        scJitterLp = 0.0f;
         scBypassOpen = 1.0;
         scParasiticTorque = 0.0;
         bovTimer = 0.0;
         bovPeakBoostBar = 0.0;
         bovVentLevel = 0.0f;
         bovLpNoise = 0.0f;
+        bovResIsFlutter = false;
         exhMassFlowSmooth = 0.0;
         clearDyno();
 
@@ -513,6 +540,18 @@ public:
         valveModes[1].configure(cfg.valveFreqs[1], 13.0f, static_cast<float>(SIM_RATE_HZ));
         for (auto& m : blockModes) m.reset();
         for (auto& m : valveModes) m.reset();
+        // Forced-induction physical acoustic cavity resonators @ 96 kHz:
+        //   - IHI 2.38L cast aluminum blower lid & open cold-air intake formants (1.75 kHz & 3.45 kHz)
+        //   - Helical rotor inlet-air shear bandpass (2.85 kHz)
+        //   - Twin CT12B compressor suction rush bandpass (3.60 kHz) & charge-pipe BOV/surge resonator
+        scBody1.configure(1850.0f, 1.45f, static_cast<float>(SIM_RATE_HZ));
+        scBody2.configure(3150.0f, 1.85f, static_cast<float>(SIM_RATE_HZ));
+        scAirBp.configure(3600.0f, 0.60f, static_cast<float>(SIM_RATE_HZ));
+        turboAirBp.configure(4200.0f, 0.58f, static_cast<float>(SIM_RATE_HZ));
+        bovRes.configure(2350.0f, 1.10f, static_cast<float>(SIM_RATE_HZ));
+        scBody1.reset(); scBody2.reset(); scAirBp.reset();
+        turboAirBp.reset(); bovRes.reset();
+        fiStereoDelay.reset();
 
         jitterL.reset(); jitterR.reset();
         airNoiseBtL.configure(2000.0f, static_cast<float>(SIM_RATE_HZ));
@@ -925,10 +964,37 @@ public:
         rpmDotSmooth += (instRpmDot - rpmDotSmooth) * (DT / 0.025);
         rpmDotIdleSmooth += (instRpmDot - rpmDotIdleSmooth) * (DT / 0.180);
 
-        // Main Throttle Butterfly Servo (strictly driven by pedal/blip/dyno)
-        double targetMainThr = std::clamp(userThr, 0.0, 1.0);
-        double servoTau = cfg.isITB ? 0.014 : 0.024;
-        mainThrottleActual += (targetMainThr - mainThrottleActual) * (DT / servoTau);
+        // ====================================================================
+        // REAL-LIFE THROTTLE ACTUATION PHYSICS (DBW vs Mechanical Cable!)
+        //   1. ECU / APPS Transport Delay (0 ms cable, 8-18 ms Bosch/SRT DBW)
+        //   2. Non-linear OEM Pedal-to-Plate Progression Curve (p^exp)
+        //   3. Intake Vacuum Suction Resistance across Closed Butterfly Plate
+        //   4. Asymmetric Slew-Rate Limited 2nd-Order Spring-Damper Plate Inertia
+        // ====================================================================
+        thrDelayRing[thrDelayIdx] = static_cast<float>(std::clamp(ctrl.throttle, 0.0, 1.0));
+        int delaySamples = std::clamp(static_cast<int>(std::round(cfg.throttleDelaySec * SIM_RATE_HZ)), 0, THR_DELAY_CAP - 1);
+        double delayedPedal = static_cast<double>(thrDelayRing[(thrDelayIdx - delaySamples) & (THR_DELAY_CAP - 1)]);
+        thrDelayIdx = (thrDelayIdx + 1) & (THR_DELAY_CAP - 1);
+
+        // Apply OEM progressive pedal/cam curve to driver/auto-drive pedal (ECU dyno/blip commands plate directly!)
+        double plateTarget = std::pow(std::clamp(delayedPedal, 0.0, 1.0), cfg.throttleCurveExp);
+        if (dynoSweepActive) plateTarget = 1.0;
+        if (autoBlipTimer > 0.0) plateTarget = std::max(plateTarget, 0.58);
+
+        // Aerodynamic intake-vacuum suction gently resists initial butterfly crack-open from deep idle vacuum!
+        double vacKpa = std::clamp(-pipes.intakeRunners[0].p[1] * 1e-3, 0.0, 88.0);
+        double vacResist = 1.0 - 0.18 * (vacKpa / 88.0) * (1.0 - mainThrottleActual);
+        double maxOpenRate  = cfg.throttleSlewOpen * vacResist;
+        double maxCloseRate = cfg.throttleSlewClose;
+
+        // Critically-damped 2nd-order mechanical plate inertia (smaller ITB blades move crisper than 92mm plates!)
+        double wn = cfg.isITB ? 105.0 : 68.0;
+        double plateAcc = wn * wn * (plateTarget - mainThrottleActual) - 2.0 * 0.92 * wn * mainThrottleVel;
+        mainThrottleVel = std::clamp(mainThrottleVel + plateAcc * DT, -maxCloseRate, maxOpenRate);
+        mainThrottleActual = std::clamp(mainThrottleActual + mainThrottleVel * DT, 0.0, 1.0);
+        if ((mainThrottleActual <= 0.0 && mainThrottleVel < 0.0) || (mainThrottleActual >= 1.0 && mainThrottleVel > 0.0)) {
+            mainThrottleVel = 0.0;
+        }
 
         // Nyquist-Guaranteed Overdamped Slow Linear IACV + Electronic Decel Dashpot (ZERO Redline-Drop Stall!)
         //   - Freeze iacvIntegral during coast-down (rpm > 1.28x idle) so decel NEVER wipes out learned idle trim!
@@ -945,7 +1011,7 @@ public:
                 // If RPM has leveled off (|rpmDotIdleSmooth| < 350) at 0% throttle, pull smoothly straight onto exact idleRpm!
                 bool inIdleWindow = (rpm < cfg.idleRpm * 2.10 && std::abs(rpmDotIdleSmooth) < 350.0);
                 if (inIdleWindow) {
-                    iacvIntegral = std::clamp(iacvIntegral + err * 0.00028 * DT, 0.08, 0.95);
+                    iacvIntegral = std::clamp(iacvIntegral + err * 0.00045 * DT, 0.08, 0.95);
                 }
                 // Electronic Dashpot: cushions intake vacuum ONLY while mean RPM is genuinely falling (zero rev-hang!)
                 double decelDashpot = 0.0;
@@ -1601,55 +1667,133 @@ public:
         float inL = pipes.intakeSnorkels[0].radiatedPressure * inGain * dispGain;
         float inR = pipes.intakeSnorkels[rIdx].radiatedPressure * inGain * dispGain;
 
-        // 3. Computed Twin-Turbo Spool/BOV (Supra 2JZ) OR Belt-Driven IHI Twin-Screw Supercharger Whine (Hellcat V8!)
+        // 3. 1:1 Physical Forced-Induction Aeroacoustics:
+        //    - Hellcat IHI 2.38L Twin-Screw: Exact 3:5 gear-locked lobe-passing frequency (f_LPF = 3*N_male/60 = 5*N_female/60),
+        //      internal-compression discharge harmonic comb (1x..6x), 1x male shaft eccentricity AM, turbulent micro-jitter,
+        //      cast-aluminum housing/intake cavity formants (1.75/3.45 kHz), and lobe-chopped helical air shear!
+        //    - Supra 2JZ-GTE Twin CT12B: Audible 1x/2x/3x synchronous shaft-order jet whistle (400->5500 Hz), sequential
+        //      Turbo #2 slight detune shimmer, 6-blade BPF sheen, tip-leakage vortex howl, rushing compressor suction air,
+        //      and authentic charge-pipe resonant BOV / Stage-2 STUTUTUTU compressor surge flutter!
         float turboSound = 0.0f;
-        if (cfg.hasSupercharger && turboRpm > 400.0) {
-            // Exact IHI 2.38L 3-lobe male / 5-lobe female helical screw rotor mesh frequencies:
-            //   e.g. @ 6,200 RPM (15,147 rotor RPM): f3 = 757 Hz, f5 = 1,262 Hz, 2*f5 = 2,524 Hz!
-            double fMale = std::clamp((turboRpm / 60.0) * 3.0, 35.0, 6500.0);
-            double fFem  = std::clamp((turboRpm / 60.0) * 5.0, 60.0, 10500.0);
-            turboBladePhase += fMale * TWO_PI * DT;
-            if (turboBladePhase > TWO_PI) turboBladePhase -= TWO_PI;
-            scFemalePhase += fFem * TWO_PI * DT;
+        if (cfg.hasSupercharger && turboRpm > 350.0) {
+            double fMale1x = turboRpm / 60.0;
+            double fLpf    = std::clamp(fMale1x * 3.0, 28.0, 4800.0); // Strictly locked 3:5 meshing LPF!
+            scJitterLp += 0.010f * (randSigned() - scJitterLp);
+            double fLpfInst = fLpf * (1.0 + 0.0045 * scJitterLp);
+            scFemalePhase += fLpfInst * TWO_PI * DT;
             if (scFemalePhase > TWO_PI) scFemalePhase -= TWO_PI;
+            scMaleShaftPhase += fMale1x * TWO_PI * DT;
+            if (scMaleShaftPhase > TWO_PI) scMaleShaftPhase -= TWO_PI;
 
-            // Quiet mechanical gear mesh at idle when bypass valve is open; SCREAMING siren when bypass slams shut!
-            float loadClosed = static_cast<float>(1.0 - 0.88 * scBypassOpen);
-            float spdScale   = static_cast<float>(std::clamp(turboRpm / 12000.0, 0.06, 1.40));
-            float boostScale = static_cast<float>(0.35 + 0.65 * std::clamp(turboBoostPa / 75000.0, 0.0, 1.35));
-            float whineAmp   = 0.255f * loadClosed * spdScale * boostScale;
-            // Helical twin-screw acoustic harmonic signature (fundamental 3-lobe + piercing 5-lobe + discharge port 2x!)
-            float p3 = static_cast<float>(turboBladePhase);
-            float p5 = static_cast<float>(scFemalePhase);
-            float scream = 0.26f * std::sin(p3)
-                         + 0.46f * std::sin(p5)
-                         + 0.26f * std::sin(2.0f * p5)
-                         + 0.14f * std::sin(3.0f * p3);
-            // Subtle high-velocity helical air-compression hiss modulated by rotor speed
-            float scAir = 0.055f * loadClosed * spdScale * rL;
-            turboSound = whineAmp * scream + scAir;
+            float loadClosed = static_cast<float>(std::clamp(1.0 - scBypassOpen, 0.0, 1.0));
+            float boostFrac  = static_cast<float>(std::clamp(turboBoostPa / 78000.0, 0.0, 1.45));
+            float rpmFracSc  = static_cast<float>(std::clamp(turboRpm / 14500.0, 0.05, 1.35));
+            float sharpness  = std::clamp(0.20f + 0.80f * (0.55f * loadClosed + 0.45f * std::min(boostFrac, 1.0f)), 0.15f, 1.0f);
+
+            float ph = static_cast<float>(scFemalePhase);
+            // Organic 1x male-shaft eccentricity & turbulent flow AM (erases dead synth beep feel!)
+            float shaftMod = 1.0f + 0.11f * std::sin(static_cast<float>(scMaleShaftPhase)) + 0.07f * scJitterLp;
+            auto hFade = [&](int mult) -> float {
+                double hz = fLpf * mult;
+                return (hz < 13500.0) ? 1.0f : static_cast<float>(std::clamp((16500.0 - hz) / 3000.0, 0.0, 1.0));
+            };
+            float s1 = std::sin(ph);
+            float s2 = std::sin(2.0f * ph + 0.35f);
+            float s3 = std::sin(3.0f * ph + 0.72f);
+            float s4 = std::sin(4.0f * ph + 1.15f);
+            float s5 = std::sin(5.0f * ph + 1.55f);
+            float s6 = std::sin(6.0f * ph + 1.95f);
+
+            // Asymmetric Lysholm discharge-port compression pulse harmonic comb (2x/3x/4x = iconic banshee shriek!)
+            float rawLobe = (0.30f * s1
+                           + (0.50f + 0.30f * sharpness) * s2 * hFade(2)
+                           + (0.38f + 0.78f * sharpness) * s3 * hFade(3)
+                           + (0.22f + 0.64f * sharpness) * s4 * hFade(4)
+                           + (0.10f + 0.38f * sharpness) * s5 * hFade(5)
+                           + (0.05f + 0.24f * sharpness) * s6 * hFade(6)) * shaftMod;
+
+            // Cast-aluminum supercharger housing + open cold-air intake acoustic cavity resonance!
+            float bodySig = 0.34f * rawLobe + 0.82f * scBody1.step(rawLobe) + 1.25f * scBody2.step(rawLobe);
+
+            // High-velocity helical inlet-air shear chopped by spinning screw lobes (bandwidth-normalized 2.8x for real air weight!)
+            float rawAir  = scAirBp.step(randSigned()) * 2.8f;
+            float airChop = 0.62f + 0.38f * (0.5f + 0.5f * s2);
+            float scAir   = rawAir * airChop * (0.25f + 0.75f * loadClosed) * rpmFracSc * (0.42f + 0.58f * std::min(boostFrac, 1.25f));
+
+            // Quiet snout/lobe hum when bypass valve is open at idle; SCREAMING ~1:1 with V8 roar when bypass slams shut!
+            float idleHum = 0.009f * rpmFracSc * (0.65f * s1 + 0.35f * s2);
+            float redeyeGain = ctrl.highBoostMode ? 1.26f : 1.00f;
+            float wotDrive = loadClosed * (0.28f + 0.72f * std::pow(rpmFracSc, 0.82f))
+                           * (0.45f + 0.55f * std::min(boostFrac, 1.30f)) * redeyeGain;
+            turboSound = idleHum + (0.38f * bodySig + 0.36f * scAir) * wotDrive;
         } else if (cfg.hasTurbo) {
-            double bladeHz = std::clamp((turboRpm / 60.0) * 6.0, 400.0, 14500.0);
-            turboBladePhase += bladeHz * TWO_PI * DT;
-            if (turboBladePhase > TWO_PI) turboBladePhase -= TWO_PI;
-            float boostNorm = static_cast<float>(std::clamp(turboBoostPa / 1.1e5, 0.0, 1.4));
-            float spoolAmp = 0.048f * boostNorm * static_cast<float>(0.3 + 0.7 * throttleActual);
-            turboSound += spoolAmp * (0.70f * std::sin(static_cast<float>(turboBladePhase))
-                                    + 0.30f * std::sin(static_cast<float>(turboBladePhase * 1.98)));
+            // Reconfigure BOV / charge-pipe resonator cleanly when toggling Stock vs Stage-2 Flutter!
+            if (bovResIsFlutter != ctrl.highBoostMode) {
+                bovResIsFlutter = ctrl.highBoostMode;
+                if (bovResIsFlutter) bovRes.configure(1380.0f, 2.55f, static_cast<float>(SIM_RATE_HZ));
+                else                 bovRes.configure(2400.0f, 1.05f, static_cast<float>(SIM_RATE_HZ));
+                bovRes.reset();
+            }
+            double fShaft1 = std::clamp(turboRpm / 60.0, 150.0, 3200.0); // 1x synchronous jet whistle (300 -> 2800 Hz!)
+            double fShaft2 = fShaft1 * 0.964;                            // Sequential CT12B #2 slight detune
+            double fSub    = fShaft1 * 0.52;                             // Sub-synchronous tip-leakage vortex howl
+            double fBpf6   = std::clamp(fShaft1 * 6.0, 900.0, 15500.0);  // 6-blade compressor wheel BPF sheen
+
+            scJitterLp += 0.012f * (randSigned() - scJitterLp);
+            double jit = 1.0 + 0.004 * scJitterLp;
+            turboShaftPhase1 += fShaft1 * jit * TWO_PI * DT; if (turboShaftPhase1 > TWO_PI) turboShaftPhase1 -= TWO_PI;
+            turboShaftPhase2 += fShaft2 * jit * TWO_PI * DT; if (turboShaftPhase2 > TWO_PI) turboShaftPhase2 -= TWO_PI;
+            turboSubPhase    += fSub    * jit * TWO_PI * DT; if (turboSubPhase > TWO_PI)    turboSubPhase    -= TWO_PI;
+            turboBladePhase  += fBpf6   * jit * TWO_PI * DT; if (turboBladePhase > TWO_PI)  turboBladePhase  -= TWO_PI;
+
+            // Audible right through spool-up (from 20,000 RPM -> 165,000 RPM), NOT silent until positive boost!
+            float spoolNorm = static_cast<float>(std::clamp((turboRpm - 18000.0) / (115000.0 - 18000.0), 0.0, 1.35));
+            float boostNorm = static_cast<float>(std::clamp(turboBoostPa / 0.65e5, 0.0, 1.55));
+            float thrLoad   = static_cast<float>(0.26 + 0.74 * throttleActual);
+            float t2Blend   = static_cast<float>(std::clamp((rpm - 3500.0) / 1400.0, 0.0, 1.0));
+            float stg2Gain  = ctrl.highBoostMode ? 1.48f : 1.00f;
+
+            float p1 = static_cast<float>(turboShaftPhase1);
+            float p2 = static_cast<float>(turboShaftPhase2);
+            float bp = static_cast<float>(turboBladePhase);
+            float bpfFade = static_cast<float>(std::clamp((15200.0 - fBpf6) / 3500.0, 0.0, 1.0));
+
+            float jetTone = (0.52f * std::sin(p1) + 0.42f * std::sin(2.0f * p1 + 0.4f) + 0.22f * std::sin(3.0f * p1))
+                          + t2Blend * (0.28f * std::sin(p2) + 0.22f * std::sin(2.0f * p2))
+                          + 0.34f * bpfFade * std::sin(bp)
+                          + 0.14f * std::sin(static_cast<float>(turboSubPhase));
+
+            // Turbulent compressor inducer air-suction rush (bandwidth-normalized 2.8x for real rushing jet air!)
+            float airRush  = turboAirBp.step(randSigned()) * 2.8f * (0.80f + 0.20f * std::sin(p1));
+            float spoolAmp = (0.04f + 0.36f * std::pow(spoolNorm, 1.05f)) * (0.48f + 0.52f * std::min(boostNorm, 1.35f)) * thrLoad * stg2Gain;
+            float airAmp   = (0.05f + 0.42f * std::pow(spoolNorm, 1.00f)) * (0.40f + 0.60f * std::min(boostNorm, 1.35f)) * thrLoad * stg2Gain;
+            turboSound = spoolAmp * jetTone + airAmp * airRush;
+
             if (bovTimer > 0.0) {
-                bovLpNoise += 0.24f * (randSigned() - bovLpNoise);
-                float env = static_cast<float>(std::clamp(bovPeakBoostBar * 0.9, 0.2, 1.4))
-                          * static_cast<float>(std::sin(PI * std::clamp(bovTimer / 0.55, 0.0, 1.0)));
+                float rawNoise = randSigned();
+                bovLpNoise += 0.24f * (rawNoise - bovLpNoise);
+                float tFrac = static_cast<float>(std::clamp(bovTimer / (ctrl.highBoostMode ? 0.62 : 0.45), 0.0, 1.0));
+                float attack = std::clamp((1.0f - tFrac) * 18.0f, 0.0f, 1.0f);
+                float env = static_cast<float>(std::clamp(bovPeakBoostBar * 1.25, 0.35, 1.75)) * attack * std::pow(tFrac, 0.68f);
                 if (ctrl.highBoostMode) {
-                    float flutterHz = 14.0f + 12.0f * static_cast<float>(bovTimer / 0.62);
-                    float pulse = 0.5f + 0.5f * std::sin(static_cast<float>(bovTimer * flutterHz * TWO_PI));
-                    pulse = pulse * pulse;
-                    turboSound += 0.38f * env * pulse * (bovLpNoise * 1.35f + 0.25f * std::sin(static_cast<float>(turboBladePhase * 0.35)));
+                    // Authentic Stage-2 Compressor Surge Flutter ("STU-TU-TU-tu-tu" across 6-blade impeller & charge pipe!)
+                    float fltFreq = 8.5f + 12.0f * tFrac;
+                    bovFlutterPhase += fltFreq * TWO_PI * DT;
+                    if (bovFlutterPhase > TWO_PI) bovFlutterPhase -= TWO_PI;
+                    float chop = std::pow(0.5f + 0.5f * std::sin(static_cast<float>(bovFlutterPhase)), 1.65f);
+                    float pipeRes = bovRes.step(rawNoise * 2.4f + 0.45f * std::sin(p1 * 0.65f));
+                    turboSound += 1.65f * env * (0.14f + 0.86f * chop) * (1.25f * pipeRes + 0.55f * bovLpNoise);
                 } else {
-                    turboSound += 0.28f * env * bovLpNoise * 1.5f;
+                    // Authentic Stock 2JZ-GTE Pressurized-Air BOV Vent ("PSHHHHH!")
+                    float jetVent = bovRes.step(rawNoise) * 2.1f + bovLpNoise * 1.1f;
+                    turboSound += 1.25f * env * jetVent;
                 }
             }
         }
+        // Subtle 0.28 ms (27-sample @ 96 kHz) physical snout/twin-turbo stereo width!
+        fiStereoDelay.push(turboSound);
+        float fiL = turboSound;
+        float fiR = fiStereoDelay.tap(27);
 
         // 4. Physical Aluminum/Iron Block Ringing + Valvetrain Seating Impulses
         float blkSum = 0.5f * (blockExciteL + blockExciteR);
@@ -1711,33 +1855,34 @@ public:
         float busDirL = 0.0f, busDirR = 0.0f;
         switch (ctrl.micPos) {
             case MicPosition::RearExhaust:
-                busExL  = wMain * exhL + wCross * exhR;
-                busExR  = wMain * exhR + wCross * exhL;
-                busDirL = 0.14f * (0.6f * inL + 0.4f * inR) + 0.38f * turboSound + 0.10f * blkSound + 0.04f * vlvSound + 0.35f * mechWhine;
-                busDirR = 0.14f * (0.6f * inR + 0.4f * inL) + 0.38f * turboSound + 0.10f * blkSound + 0.04f * vlvSound + 0.35f * mechWhine;
+                // Route 22% of forced-induction sound into the spatial convolver (bay/ground bounce) + crisp direct mix!
+                busExL  = wMain * exhL + wCross * exhR + 0.22f * fiL;
+                busExR  = wMain * exhR + wCross * exhL + 0.22f * fiR;
+                busDirL = 0.14f * (0.6f * inL + 0.4f * inR) + 0.62f * fiL + 0.14f * blkSound + 0.06f * vlvSound + 0.35f * mechWhine;
+                busDirR = 0.14f * (0.6f * inR + 0.4f * inL) + 0.62f * fiR + 0.14f * blkSound + 0.06f * vlvSound + 0.35f * mechWhine;
                 break;
             case MicPosition::DriverCockpit: {
                 float rawExL = 0.56f * exhL + 0.44f * exhR;
                 float rawExR = 0.56f * exhR + 0.44f * exhL;
                 cabinLpL += 0.22f * (rawExL - cabinLpL);
                 cabinLpR += 0.22f * (rawExR - cabinLpR);
-                busExL  = 0.72f * cabinLpL;
-                busExR  = 0.72f * cabinLpR;
-                busDirL = 0.52f * inL + 0.28f * inR + 0.68f * turboSound + 0.24f * blkSound + 0.12f * vlvSound + mechWhine;
-                busDirR = 0.52f * inR + 0.28f * inL + 0.68f * turboSound + 0.24f * blkSound + 0.12f * vlvSound + mechWhine;
+                busExL  = 0.72f * cabinLpL + 0.26f * fiL;
+                busExR  = 0.72f * cabinLpR + 0.26f * fiR;
+                busDirL = 0.52f * inL + 0.28f * inR + 0.92f * fiL + 0.26f * blkSound + 0.14f * vlvSound + mechWhine;
+                busDirR = 0.52f * inR + 0.28f * inL + 0.92f * fiR + 0.26f * blkSound + 0.14f * vlvSound + mechWhine;
                 break;
             }
             case MicPosition::EngineBayITB:
-                busExL  = 0.34f * exhL + 0.26f * exhR;
-                busExR  = 0.34f * exhR + 0.26f * exhL;
-                busDirL = 0.76f * inL + 0.34f * inR + 0.95f * turboSound + 0.38f * blkSound + 0.28f * vlvSound + 0.75f * mechWhine;
-                busDirR = 0.76f * inR + 0.34f * inL + 0.95f * turboSound + 0.38f * blkSound + 0.28f * vlvSound + 0.75f * mechWhine;
+                busExL  = 0.34f * exhL + 0.26f * exhR + 0.30f * fiL;
+                busExR  = 0.34f * exhR + 0.26f * exhL + 0.30f * fiR;
+                busDirL = 0.76f * inL + 0.34f * inR + 1.25f * fiL + 0.38f * blkSound + 0.28f * vlvSound + 0.75f * mechWhine;
+                busDirR = 0.76f * inR + 0.34f * inL + 1.25f * fiR + 0.38f * blkSound + 0.28f * vlvSound + 0.75f * mechWhine;
                 break;
             case MicPosition::DynoCell:
-                busExL  = wMain * exhL + wCross * exhR;
-                busExR  = wMain * exhR + wCross * exhL;
-                busDirL = 0.36f * (0.6f * inL + 0.4f * inR) + 0.72f * turboSound + 0.18f * blkSound + 0.08f * vlvSound + 0.45f * mechWhine;
-                busDirR = 0.36f * (0.6f * inR + 0.4f * inL) + 0.72f * turboSound + 0.18f * blkSound + 0.08f * vlvSound + 0.45f * mechWhine;
+                busExL  = wMain * exhL + wCross * exhR + 0.34f * fiL;
+                busExR  = wMain * exhR + wCross * exhL + 0.34f * fiR;
+                busDirL = 0.36f * (0.6f * inL + 0.4f * inR) + 0.88f * fiL + 0.20f * blkSound + 0.10f * vlvSound + 0.45f * mechWhine;
+                busDirR = 0.36f * (0.6f * inR + 0.4f * inL) + 0.88f * fiR + 0.20f * blkSound + 0.10f * vlvSound + 0.45f * mechWhine;
                 break;
         }
 

@@ -93,6 +93,13 @@ struct EngineConfig {
     bool   isITB = true;               // true: 1 throttle/cyl, false: central plenum TB
     bool   hasTurbo = false;           // true: sequential twin-turbo (2JZ-GTE)
     bool   hasSupercharger = false;    // true: belt-driven positive-displacement twin-screw blower (Hellcat V8)
+    bool   isDriveByWire = true;       // true: electronic ETC/RbW servo, false: direct steel cable
+    double throttleDelaySec = 0.010;   // ECU APPS polling + safety validation latency (0 ms for mechanical cable!)
+    double throttleSlewOpen = 12.0;    // Max physical butterfly opening slew rate (1/s against return spring)
+    double throttleSlewClose = 18.0;   // Max physical butterfly closing slew rate (1/s assisted by return spring)
+    double throttleCurveExp = 1.25;    // Non-linear OEM pedal/cam progression exponent (p^exp)
+    double pedalTravelOpenSec = 0.36;  // Human foot pedal / twist-grip 0->100% stroke time on keyboard hold (s)
+    double pedalTravelCloseSec = 0.20; // Pedal/grip return-spring release time (s)
     double throttleDiam = 0.0520;      // m (per ITB if isITB, or central TB equiv)
     double intakeRunnerLen = 0.240;    // m
     double intakeRunnerDiam = 0.0560;  // m
@@ -213,6 +220,13 @@ inline EngineConfig makePorscheGT3_992() {
 
     e.isITB = true;
     e.hasTurbo = false;
+    e.isDriveByWire = true;
+    e.throttleDelaySec = 0.008;  // Bosch Motorsport 6x ITB ETC (~8ms ECU latency)
+    e.throttleSlewOpen = 13.5;   // Crisp motorsport ITB slew (~74ms plate transit)
+    e.throttleSlewClose = 18.5;
+    e.throttleCurveExp = 1.18;   // Surgical sport progression
+    e.pedalTravelOpenSec = 0.30; // Quick sport floor-hinged Porsche pedal
+    e.pedalTravelCloseSec = 0.18;
     e.portCdScale = 1.07; // Porsche Weissach CNC-machined high-flow motorsport 4V ports
     e.throttleDiam = 0.0520;
     e.intakeRunnerLen = 0.218;
@@ -314,6 +328,13 @@ inline EngineConfig makeToyotaSupra_2JZGTE() {
 
     e.isITB = false;
     e.hasTurbo = true;
+    e.isDriveByWire = false;
+    e.throttleDelaySec = 0.000;  // 1994 mechanical steel cable (0 ms electronic lag!)
+    e.throttleSlewOpen = 15.0;   // Direct 68mm cable butterfly + heavy return spring
+    e.throttleSlewClose = 20.0;
+    e.throttleCurveExp = 1.32;   // Classic progressive Toyota spiral throttle cam wheel
+    e.pedalTravelOpenSec = 0.35; // Long-travel GT cable pedal
+    e.pedalTravelCloseSec = 0.20;
     e.portCdScale = 0.94; // Production cast Yamaha/Toyota 2JZ-GTE 24V head
     e.throttleDiam = 0.0360; // single central 68mm TB shared across 6 cylinders
     e.intakeRunnerLen = 0.255;
@@ -419,6 +440,13 @@ inline EngineConfig makeSuzukiHayabusa_Gen3() {
 
     e.isITB = true;
     e.hasTurbo = false;
+    e.isDriveByWire = true;
+    e.throttleDelaySec = 0.010;  // Suzuki S-DMS Ride-by-Wire (~10ms ECU latency)
+    e.throttleSlewOpen = 14.5;   // Lightweight 43mm hyperbike ITB blades
+    e.throttleSlewClose = 19.0;
+    e.throttleCurveExp = 1.22;   // Smooth initial roll-on, fierce upper twist
+    e.pedalTravelOpenSec = 0.24; // Short-throw ~60 deg sportbike twist grip
+    e.pedalTravelCloseSec = 0.16;
     e.throttleDiam = 0.0430; // exact 43mm Ride-by-Wire tapered ITBs
     e.intakeRunnerLen = 0.184; // Gen 3 Suzuki tuned velocity funnels (strong 7,000-10,800 RPM broad powerband!)
     e.intakeRunnerDiam = 0.0460;
@@ -530,6 +558,13 @@ inline EngineConfig makeMarutiSwift_K12N() {
     // Single central 48 mm DBW throttle body shared across 4 runners -> 24.0 mm equiv/runner
     e.isITB = false;
     e.hasTurbo = false;
+    e.isDriveByWire = true;
+    e.throttleDelaySec = 0.018;  // Refined city-hatchback Bosch ETC (~18ms smoothing + drivability filter)
+    e.throttleSlewOpen = 7.2;    // Deliberate smooth OEM ramp (~140ms transit, zero jerkiness in traffic!)
+    e.throttleSlewClose = 12.5;
+    e.throttleCurveExp = 1.48;   // Progressive eco/city S-curve pedal map
+    e.pedalTravelOpenSec = 0.42; // Gentle commuter accelerator pedal travel
+    e.pedalTravelCloseSec = 0.24;
     e.throttleDiam = 0.0230;
     e.intakeRunnerLen = 0.285; // composite resin runners tuned for 4,400 RPM urban torque!
     e.intakeRunnerDiam = 0.0290;
@@ -640,6 +675,13 @@ inline EngineConfig makeRoyalEnfield_650() {
     // Twin Bosch 34 mm fuel-injected throttle bodies + classic twin airbox
     e.isITB = true;
     e.hasTurbo = false;
+    e.isDriveByWire = false;
+    e.throttleDelaySec = 0.000;  // Dual mechanical push-pull steel throttle cables (0 ms electronic lag!)
+    e.throttleSlewOpen = 11.5;   // Classic cruiser twin-butterfly pull against dual return springs
+    e.throttleSlewClose = 16.0;
+    e.throttleCurveExp = 1.28;
+    e.pedalTravelOpenSec = 0.34; // ~80 deg classic roadster wrist twist
+    e.pedalTravelCloseSec = 0.20;
     e.throttleDiam = 0.0325;
     e.intakeRunnerLen = 0.205;
     e.intakeRunnerDiam = 0.0320;
@@ -751,6 +793,13 @@ inline EngineConfig makeHeroSplendor_100() {
     // Single Keihin PB18 / FI throttle body (17.5 mm effective venturi bore) + under-seat commuter airbox
     e.isITB = true;
     e.hasTurbo = false;
+    e.isDriveByWire = false;
+    e.throttleDelaySec = 0.000;  // Direct mechanical cable to 18.5mm Keihin throttle body
+    e.throttleSlewOpen = 10.0;   // Gentle commuter grip & return spring
+    e.throttleSlewClose = 15.0;
+    e.throttleCurveExp = 1.38;   // Easy city-mileage low-twist modulation
+    e.pedalTravelOpenSec = 0.38; // Long ~88 deg commuter twist grip
+    e.pedalTravelCloseSec = 0.22;
     e.throttleDiam = 0.0175;
     e.intakeRunnerLen = 0.145;
     e.intakeRunnerDiam = 0.0200;
@@ -866,6 +915,13 @@ inline EngineConfig makeDodgeHellcat_62V8() {
     e.isITB = false;
     e.hasTurbo = false;
     e.hasSupercharger = true;
+    e.isDriveByWire = true;
+    e.throttleDelaySec = 0.016;  // SRT 92mm heavy-duty DBW + torque-management validation (~16ms)
+    e.throttleSlewOpen = 8.5;    // Massive 92mm blade inertia + heavy return springs + driveline shock ramp (~118ms)
+    e.throttleSlewClose = 14.5;
+    e.throttleCurveExp = 1.40;   // Progressive muscle-car map (tame 0-35% tip-in, ferocious upper half!)
+    e.pedalTravelOpenSec = 0.38; // Heavy long-travel American muscle pedal
+    e.pedalTravelCloseSec = 0.22;
     e.throttleDiam = 0.0460;     // 92mm central TB equiv flow per cylinder runner path
     e.intakeRunnerLen = 0.195;   // Short cast supercharger manifold runners beneath intercooler bricks
     e.intakeRunnerDiam = 0.0550;
