@@ -143,6 +143,7 @@ struct AppState {
             case UiActionId::SelectSwift:    switchEngine(EngineId::MarutiSwift_K12N); break;
             case UiActionId::SelectRE650:    switchEngine(EngineId::RoyalEnfield_650); break;
             case UiActionId::SelectSplendor: switchEngine(EngineId::HeroSplendor_100); break;
+            case UiActionId::SelectHellcat:  switchEngine(EngineId::DodgeHellcat_62V8); break;
             case UiActionId::TabOverview:    renderer.activeTab = RightTab::Overview; break;
             case UiActionId::TabDyno:        renderer.activeTab = RightTab::Dyno; break;
             case UiActionId::TabCylinders:   renderer.activeTab = RightTab::Cylinders; break;
@@ -186,7 +187,7 @@ struct AppState {
             case UiActionId::BoostStock: ctrl.highBoostMode = false; break;
             case UiActionId::BoostHigh:  ctrl.highBoostMode = true; break;
             case UiActionId::CycleExhaustOrBoost:
-                if (ctrl.engineId == EngineId::ToyotaSupra_2JZ) {
+                if (ctrl.engineId == EngineId::ToyotaSupra_2JZ || ctrl.engineId == EngineId::DodgeHellcat_62V8) {
                     ctrl.highBoostMode = !ctrl.highBoostMode;
                 } else {
                     ctrl.exhMode = static_cast<ExhaustValveMode>((static_cast<int>(ctrl.exhMode) + 1) % 3);
@@ -321,6 +322,7 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
                     case VK_F4: gApp->handleUiAction(UiActionId::SelectSwift); break;
                     case VK_F5: gApp->handleUiAction(UiActionId::SelectRE650); break;
                     case VK_F6: gApp->handleUiAction(UiActionId::SelectSplendor); break;
+                    case VK_F7: gApp->handleUiAction(UiActionId::SelectHellcat); break;
                     case 'E': gApp->handleUiAction(UiActionId::GearUp); break;
                     case 'Q': gApp->handleUiAction(UiActionId::GearDown); break;
                     case 'N': case '0': gApp->tryShiftGear(0); break;
@@ -409,7 +411,7 @@ int main(int argc, char** argv) {
 
     HWND hwnd = CreateWindowExW(
         0, wc.lpszClassName,
-        L"1:1 Physics & Acoustic Engine Simulator — GT3 | Supra 2JZ | Hayabusa | Swift | RE 650 | Hero Splendor 100",
+        L"1:1 Physics & Acoustic Engine Simulator — GT3 | Supra | Hayabusa | Swift | RE 650 | Splendor | Hellcat V8",
         style, winX, winY, rc.right - rc.left, rc.bottom - rc.top,
         nullptr, nullptr, wc.hInstance, nullptr
     );
@@ -430,8 +432,8 @@ int main(int argc, char** argv) {
     app.host.start(topo);
 
     printf("===========================================================================\n");
-    printf("  1:1 Multi-Engine Physics & Acoustic Simulator Ready (6 Engines)\n");
-    printf("  Global  : Porsche 992 GT3 | Toyota Supra 2JZ-GTE | Suzuki Hayabusa 1340\n");
+    printf("  1:1 Multi-Engine Physics & Acoustic Simulator Ready (7 Engines)\n");
+    printf("  Global  : Porsche GT3 | Supra 2JZ | Hayabusa 1340 | Dodge Hellcat 6.2L V8\n");
     printf("  India   : Maruti Swift K12N | Royal Enfield 650 | Hero Splendor Plus 97.2cc\n");
     printf("  Hardware: %d Logical CPUs (%d P-Cores) | %s (D3D11 + 4x MSAA)\n",
            topo.totalLogical, topo.pCoreCount, app.renderer.gpuAdapterName.c_str());
@@ -444,11 +446,13 @@ int main(int argc, char** argv) {
 
     if (!verifyDir.empty()) {
         std::filesystem::create_directories(verifyDir);
-        // Enter real Borderless Fullscreen & trigger real-life Cold-Start Auto Drive on Porsche 992 GT3!
-        app.toggleFullscreen();
-        app.ctrl.engineId = EngineId::PorscheGT3_992;
-        app.ctrl.simMode = SimMode::AutoDrive;
-        app.ctrl.triggerAutoDrive = true;
+        // Stage 0: Dodge Challenger SRT Hellcat 6.2L Supercharged HEMI V8 @ 5,400 RPM WOT!
+        app.ctrl.engineId = EngineId::DodgeHellcat_62V8;
+        app.ctrl.highBoostMode = false;
+        app.ctrl.simMode = SimMode::DynoHold;
+        app.ctrl.dynoHoldRpm = 5400.0;
+        app.ctrl.throttle = 1.0;
+        app.throttleOwnedBySlider = true;
         app.renderer.activeTab = RightTab::Overview;
         app.renderer.viewMode = 0;
     }
@@ -511,29 +515,33 @@ int main(int argc, char** argv) {
             app.isRecording, app.isFullscreen, app.host.deviceSampleRate.load(), app.host.bufferFrames.load()
         );
 
-        // Automated Visual Verification Capture Sequence (Fullscreen + Cold-Start Auto Drive: Off -> Crank -> Launch)
+        // Automated Visual Verification Capture Sequence (Hellcat 6.2L V8: Full V8+SC, 90-deg Zoom, Live Dyno Pull)
         if (!verifyDir.empty()) {
             double t = std::chrono::duration<double>(now - startTime).count();
-            if (verifyStage == 0 && snap.autoDrivePhase == AutoDrivePhase::ColdOff && t > 0.25) {
-                std::string p = verifyDir + "/fullscreen_cold_off.bmp";
+            if (verifyStage == 0 && t > 2.4) {
+                std::string p = verifyDir + "/hellcat_full_v8.bmp";
                 app.renderer.captureBackbufferBMP(p.c_str());
-                printf("[VERIFY 1/3] Fullscreen ColdOff: %dx%d RPM=%.0f Ign=%d FPS=%.1f\n",
-                       app.renderer.width, app.renderer.height, snap.rpm, snap.ignitionOn ? 1 : 0, fpsSmooth);
+                printf("[VERIFY 1/3] Hellcat Full V8 + IHI SC: RPM=%.0f Boost=%.2fb Torque=%.1f Nm Power=%.1f PS FPS=%.1f CPU=%.1f%%\n",
+                       snap.rpm, snap.turboBoostBar, snap.torqueNm, snap.powerPS, fpsSmooth, snap.physicsCpuLoadPct);
                 verifyStage = 1;
-            } else if (verifyStage == 1 && snap.autoDrivePhase == AutoDrivePhase::Cranking) {
-                std::string p = verifyDir + "/fullscreen_cranking.bmp";
+                app.renderer.viewMode = 1; // TRUE 90-DEG V8 CROSS-SECTION ZOOM!
+                app.ctrl.dynoHoldRpm = 4800.0;
+            } else if (verifyStage == 1 && t > 4.2) {
+                std::string p = verifyDir + "/hellcat_90deg_zoom.bmp";
                 app.renderer.captureBackbufferBMP(p.c_str());
-                printf("[VERIFY 2/3] Fullscreen Cranking: %dx%d RPM=%.0f Ign=%d Starter=%d FPS=%.1f\n",
-                       app.renderer.width, app.renderer.height, snap.rpm, snap.ignitionOn ? 1 : 0, snap.starterActive ? 1 : 0, fpsSmooth);
+                printf("[VERIFY 2/3] Hellcat 90-deg V8 Zoom: RPM=%.0f Boost=%.2fb Torque=%.1f Nm Power=%.1f PS FPS=%.1f\n",
+                       snap.rpm, snap.turboBoostBar, snap.torqueNm, snap.powerPS, fpsSmooth);
                 verifyStage = 2;
-            } else if (verifyStage == 2 && snap.autoDrivePhase == AutoDrivePhase::Accelerating && snap.gear >= 2) {
-                std::string p = verifyDir + "/fullscreen_driving.bmp";
+                app.renderer.viewMode = 0;
+                app.renderer.activeTab = RightTab::Dyno;
+                app.ctrl.simMode = SimMode::DynoSweep;
+                app.ctrl.triggerDynoSweep = true;
+            } else if (verifyStage == 2 && t > 16.5) {
+                std::string p = verifyDir + "/hellcat_live_dyno.bmp";
                 app.renderer.captureBackbufferBMP(p.c_str());
-                printf("[VERIFY 3/3] Fullscreen Driving: %dx%d Gear=%d Speed=%.0f km/h RPM=%.0f FPS=%.1f\n",
-                       app.renderer.width, app.renderer.height, snap.gear, snap.vehicleSpeedKmh, snap.rpm, fpsSmooth);
+                printf("[VERIFY 3/3] Hellcat Live Dyno Pull: RPM=%.0f Torque=%.1f Nm Power=%.1f PS FPS=%.1f\n",
+                       snap.rpm, snap.torqueNm, snap.powerPS, fpsSmooth);
                 verifyStage = 3;
-                app.running = false;
-            } else if (t > 20.0) {
                 app.running = false;
             }
         }

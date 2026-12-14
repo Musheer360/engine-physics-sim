@@ -12,7 +12,7 @@ constexpr double FOUR_PI = 4.0 * PI;
 constexpr double DEG2RAD = PI / 180.0;
 constexpr double RAD2DEG = 180.0 / PI;
 
-constexpr int MAX_CYLINDERS = 6;
+constexpr int MAX_CYLINDERS = 8;
 
 enum class EngineId : int {
     PorscheGT3_992    = 0, // Porsche 911 GT3 (992) MA2.75 4.0L Flat-6 Boxer (9,000 RPM)
@@ -20,7 +20,8 @@ enum class EngineId : int {
     SuzukiHayabusa_G3 = 2, // Suzuki Hayabusa Gen 3 GSX1300R 1340cc Inline-4 (11,000 RPM)
     MarutiSwift_K12N  = 3, // Maruti Suzuki Swift K12N DualJet 1.2L 16V I4 (India Car, 6,500 RPM)
     RoyalEnfield_650  = 4, // Royal Enfield Interceptor 650 648cc 270-deg Parallel-Twin (India Bike, 7,500 RPM)
-    HeroSplendor_100  = 5  // Hero Splendor Plus 97.2cc 4-Speed Air-Cooled Single (India Commuter Bike, 8,800 RPM)
+    HeroSplendor_100  = 5, // Hero Splendor Plus 97.2cc 4-Speed Air-Cooled Single (India Commuter Bike, 8,800 RPM)
+    DodgeHellcat_62V8 = 6  // Dodge Challenger SRT Hellcat 6.2L Supercharged HEMI V8 (6,200 RPM)
 };
 
 enum class EngineLayout : int {
@@ -28,7 +29,8 @@ enum class EngineLayout : int {
     Inline6         = 1,
     Inline4         = 2,
     ParallelTwin270 = 3,
-    SingleCyl       = 4
+    SingleCyl       = 4,
+    V8Supercharged  = 5
 };
 
 struct DynoPoint {
@@ -90,16 +92,21 @@ struct EngineConfig {
     // Induction & Forced Induction
     bool   isITB = true;               // true: 1 throttle/cyl, false: central plenum TB
     bool   hasTurbo = false;           // true: sequential twin-turbo (2JZ-GTE)
+    bool   hasSupercharger = false;    // true: belt-driven positive-displacement twin-screw blower (Hellcat V8)
     double throttleDiam = 0.0520;      // m (per ITB if isITB, or central TB equiv)
     double intakeRunnerLen = 0.240;    // m
     double intakeRunnerDiam = 0.0560;  // m
     double plenumBankVol = 0.0075;     // m^3 per bank
     double snorkelLen = 0.210;         // m
     double snorkelDiam = 0.115;        // m
-    double turboMaxBoostStockBar = 0.80;  // gauge bar (stock CT12B)
-    double turboMaxBoostHighBar  = 1.45;  // gauge bar (Stage-2 twin turbo)
+    double turboMaxBoostStockBar = 0.80;  // gauge bar (stock CT12B / stock IHI 2.38L)
+    double turboMaxBoostHighBar  = 1.45;  // gauge bar (Stage-2 twin turbo / Redeye 14.8 psi pulley)
     double turboInertia = 1.6e-5;         // kg*m^2 rotating assembly
     double turboMaxRpm = 148000.0;
+    double scDispPerRev = 0.00238;        // m^3/rev (IHI 2.38L twin-screw)
+    double scPulleyRatioStock = 2.443;    // 8.184" crank / 3.35" upper pulley (11.6 psi @ 15.1k rotor RPM)
+    double scPulleyRatioHigh  = 2.740;    // Redeye 2.85" pulley / 2.7L high-output (14.8 psi @ 17k rotor RPM)
+    double scRotorLobes = 3.0;            // 3-lobe male / 5-lobe female helical Lysholm screws
 
     // Exhaust 1D Pipe Geometry
     bool   dualBankExhaust = true;     // true: 2 banks (3-into-1 each or 2-into-1 each)
@@ -806,6 +813,128 @@ inline EngineConfig makeHeroSplendor_100() {
     return e;
 }
 
+// ============================================================================
+// 7. AMERICAN MUSCLE ICON: Dodge Challenger SRT Hellcat 6.2L Supercharged HEMI V8
+//    Researched 1:1 Factory Specs (Chrysler/SRT 6.2L Supercharged OHV HEMI):
+//    - 6,165.7 cc (103.9 mm [4.090"] bore x 90.9 mm [3.580"] stroke), 157.48 mm [6.200"] rods, 9.5:1 CR
+//    - 90-deg Cross-Plane V8 Firing Order: 1-8-4-3-6-5-7-2 (asymmetric 90/180/270 deg per-bank rumble!)
+//    - 2-Valve OHV Pushrod HEMI: 54.3 mm [2.138"] hollow In / 42.0 mm [1.654"] sodium Ex, 14.5 / 13.6 mm lift
+//    - IHI 2.38L Twin-Screw Supercharger (3-lobe male / 5-lobe female, 2.443:1 pulley, 11.6 psi / ~80 hp drag)
+//      + Optional Redeye/Demon Pulley mode (14.8 psi -> ~808 PS / 797 hp!)
+//    - Stock Output: 727 PS (717 bhp / 535 kW) @ 6,000 RPM, 881 Nm (650 lb-ft) @ 4,800 RPM
+//    - Tremec TR-6060 6-Speed Manual (2.26/1.58/1.19/1.00/0.77/0.63), 3.70 diff, 275/40ZR20, 2,015 kg curb
+// ============================================================================
+inline EngineConfig makeDodgeHellcat_62V8() {
+    EngineConfig e{};
+    e.id = EngineId::DodgeHellcat_62V8;
+    e.layout = EngineLayout::V8Supercharged;
+    e.shortName = "HELLCAT V8";
+    e.fullName = "Dodge Challenger SRT Hellcat 6.2L SC HEMI V8";
+    e.subtitle = "6.2L Cross-Plane V8 | 2.38L IHI Twin-Screw | 6,200 RPM";
+    e.firingOrderStr = "1-8-4-3-6-5-7-2";
+
+    e.numCylinders = 8;
+    e.bore = 0.1039;         // Exact 4.090 in
+    e.stroke = 0.0909;       // Exact 3.580 in -> 6,165.7 cc!
+    e.conrodLength = 0.15748; // Exact 6.200 in forged powder-metal H-beam rods
+    e.compressionRatio = 9.5;
+
+    // Exact 90-deg Cross-Plane V8 Firing Order 1-8-4-3-6-5-7-2:
+    //   Left Bank  (bank 0): #1 (0), #3 (270), #5 (450), #7 (540) -> unequal 270/180/90/180 deg pulses!
+    //   Right Bank (bank 1): #2 (630), #4 (180), #6 (360), #8 (90) -> unequal 90/180/270/180 deg pulses!
+    e.firingOffsetDeg = { 0.0, 270.0, 450.0, 540.0, 630.0, 180.0, 360.0, 90.0 };
+    e.cylBank         = { 0, 0, 0, 0, 1, 1, 1, 1 };
+    e.cylNumber       = { 1, 3, 5, 7, 2, 4, 6, 8 };
+
+    e.massRecip = 0.720;     // heavy-duty forged 103.9mm dished boost piston + forged rod
+    e.engineInertia = 0.295; // forged steel cross-plane V8 crank + 8.18" harmonic balancer + twin-disc flywheel
+
+    // Exact OHV 2-Valve Pushrod HEMI valvetrain (54.3mm In / 42.0mm Ex, 14.50mm / 13.61mm lift)
+    e.intakeValvesPerCyl = 1;
+    e.exhaustValvesPerCyl = 1;
+    e.intakeValveDiam = 0.0543;  // Exact 2.138 in hollow-stem intake valve
+    e.exhaustValveDiam = 0.0420; // Exact 1.654 in sodium-cooled exhaust valve
+    e.valveStemDiam = 0.0080;
+    e.intakeMaxLift = 0.01450;   // Exact 0.571 in factory lift
+    e.exhaustMaxLift = 0.01361;  // Exact 0.536 in factory lift
+    e.portCdScale = 0.96;        // High-flow CNC-ported 6.2L SRT HEMI aluminum heads
+    e.baseEVO = 128.0; e.baseEVC = 382.0;
+    e.baseIVO = 342.0; e.baseIVC = 602.0; // Authentic Hellcat hydraulic roller cam (~221/225 @ .050")
+    e.hasVarioCam = false;
+
+    // Belt-Driven IHI 2.38L Twin-Screw Supercharger + Twin Water-to-Air Intercooler Bricks + 92mm TB
+    e.isITB = false;
+    e.hasTurbo = false;
+    e.hasSupercharger = true;
+    e.throttleDiam = 0.0460;     // 92mm central TB equiv flow per cylinder runner path
+    e.intakeRunnerLen = 0.195;   // Short cast supercharger manifold runners beneath intercooler bricks
+    e.intakeRunnerDiam = 0.0550;
+    e.plenumBankVol = 0.0145;    // Large cast aluminum supercharger intercooler lid volume per bank
+    e.snorkelLen = 0.175;
+    e.snorkelDiam = 0.115;
+    e.turboMaxBoostStockBar = 0.80; // Exact 11.6 psi stock Hellcat (717 hp / 727 PS @ 6,000, 881 Nm @ 4,800)
+    e.turboMaxBoostHighBar  = 1.02; // Redeye / 2.85" Pulley (14.8 psi -> ~808 PS / 797 hp!)
+    e.scDispPerRev = 0.00238;       // Exact 2.38 L/rev IHI twin-screw
+    e.scPulleyRatioStock = 2.443;   // Exact 8.184" / 3.35" factory drive ratio
+    e.scPulleyRatioHigh  = 2.740;   // Redeye / 2.85" pulley overdrive (~17k rotor RPM!)
+    e.scRotorLobes = 3.0;
+
+    // Dual 4-into-1 SRT Cast-Stainless Headers -> Dual 70mm Midpipes + Active Exhaust Valves + H/X Crossover
+    e.dualBankExhaust = true;
+    e.exhPrimaryLen = { 0.440, 0.465, 0.485, 0.510, 0.450, 0.475, 0.495, 0.520 };
+    e.exhPrimaryDiam = 0.0500;
+    e.exhCollectorLen = 0.620;
+    e.exhCollectorDiam = 0.0700;
+    e.exhTailpipeLen = 0.560;
+    e.exhTailpipeDiam = 0.0760;
+    e.exhMufflerVol = 0.0220;
+    e.exhCatResistance = 85.0f;
+    e.xPipeArea = 0.00175f; // Classic H/X crossover: preserves unmistakable asymmetric cross-plane V8 burble!
+
+    e.idleRpm = 620.0;
+    e.iacvInit = 0.30;
+    e.redlineRpm = 6200.0;
+    e.revLimitCutRpm = 6285.0;
+    e.revLimitResumeRpm = 6165.0;
+    e.revLimitCutHoldSec = 0.062; // Deep thundering ~9 Hz HEMI V8 rev-limiter bounce!
+    e.tachMaxRpm = 7000.0;
+    e.starterRpm = 225.0;
+    e.starterTorque = 580.0; // Heavy-duty high-torque 6.2L V8 planetary starter
+    e.baseSparkLow = 11.0;
+    e.baseSparkHigh = 24.5;
+    e.baseBurnDurDeg = 42.0;
+    e.wotLambda = 0.82; // Rich factory supercharged HEMI fueling (~12.0:1 AFR under boost!)
+    e.fmepScale = 1.02;
+    e.cyclicDispersion = 0.022; // Authentic muscular cammed pushrod V8 idle lope!
+    e.blockFreqs[0] = 520.0f; e.blockFreqs[1] = 1180.0f; e.blockFreqs[2] = 2280.0f; // Deep cast-iron HEMI V8 block!
+    e.valveFreqs[0] = 3200.0f; e.valveFreqs[1] = 5400.0f; // Pushrod hydraulic roller valvetrain
+
+    // Exact Dodge Challenger SRT Hellcat Tremec TR-6060 6-Speed Manual & 3.70 LSD
+    e.numGears = 6;
+    e.isMotorcycle = false;
+    e.gearRatios = { 0.0, 2.26, 1.58, 1.19, 1.00, 0.77, 0.63 };
+    e.finalDriveStd = 3.70;
+    e.finalDriveAlt = 3.90; // Shorter optional drag/track rear gear
+    e.rearTireRadius = 0.3540; // Exact 275/40ZR20 dynamic loaded radius -> ~320 km/h (199 mph) top speed!
+    e.vehicleMassKg = 2090.0;  // 2,015 kg curb + 75 kg driver
+    e.aeroCdA = 0.925;         // Exact Cd 0.382 * 2.42 m^2 frontal area
+    e.rollingResist = 0.0145;
+    e.drivetrainEff = 0.885;
+    e.maxBrakeForceN = 22500.0; // Brembo 6-piston 390mm front discs
+    e.maxClutchTorque = 1380.0; // Heavy-duty twin-disc 258mm SRT clutch
+
+    // Official Stock SRT Hellcat 6.2L Dyno Reference (727 PS / 717 hp @ 6,000 RPM, 881 Nm / 650 lb-ft @ 4,800 RPM)
+    e.dynoGraphMaxY = 1040.0;
+    e.factoryDynoRef = {
+        { 1500.0, 680.0, 145.1 }, { 2000.0, 745.0, 212.0 }, { 2500.0, 795.0, 282.8 },
+        { 3000.0, 830.0, 354.3 }, { 3500.0, 855.0, 425.9 }, { 4000.0, 872.0, 496.4 },
+        { 4800.0, 881.0, 601.8 }, { 5400.0, 868.0, 667.0 }, { 6000.0, 850.0, 725.8 },
+        { 6200.0, 825.0, 728.0 }
+    };
+    e.finalize();
+    return e;
+}
+
 inline EngineConfig makeEngineConfig(EngineId id) {
     switch (id) {
         case EngineId::ToyotaSupra_2JZ:   return makeToyotaSupra_2JZGTE();
@@ -813,6 +942,7 @@ inline EngineConfig makeEngineConfig(EngineId id) {
         case EngineId::MarutiSwift_K12N:  return makeMarutiSwift_K12N();
         case EngineId::RoyalEnfield_650:  return makeRoyalEnfield_650();
         case EngineId::HeroSplendor_100:  return makeHeroSplendor_100();
+        case EngineId::DodgeHellcat_62V8: return makeDodgeHellcat_62V8();
         case EngineId::PorscheGT3_992:
         default:                          return makePorscheGT3_992();
     }

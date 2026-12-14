@@ -340,9 +340,9 @@ struct alignas(32) AcousticPipe {
 // ============================================================================
 struct GT3GasNetwork {
     // --- Intake Side ---
-    // 6 Individual Intake Runners with close-coupled 52mm ITBs at face index 4
-    std::array<AcousticPipe<16>, 6> intakeRunners;
-    // Left & Right Plenum Chambers (cyls 1-3 -> Left, cyls 4-6 -> Right)
+    // Up to 8 Individual Intake Runners with close-coupled throttle face at cell 4
+    std::array<AcousticPipe<16>, MAX_CYLINDERS> intakeRunners;
+    // Left & Right Plenum Chambers
     float plenumP[2] = { 0.0f, 0.0f };       // gauge Pa
     float plenumT[2] = { 298.0f, 298.0f };   // K
     // Dual Switchable Resonance Crossover Flaps connecting Left <-> Right Plenums
@@ -352,8 +352,8 @@ struct GT3GasNetwork {
     std::array<AcousticPipe<16>, 2> intakeSnorkels;
 
     // --- Exhaust Side ---
-    // 6 Equal-Length Tubular Primary Headers (Left: 0,1,2 -> Left 3-into-1; Right: 3,4,5 -> Right 3-into-1)
-    std::array<AcousticPipe<24>, 6> exhPrimaries;
+    // Up to 8 Equal-Length Tubular Primary Headers (Left bank -> bank 0; Right bank -> bank 1)
+    std::array<AcousticPipe<24>, MAX_CYLINDERS> exhPrimaries;
     // Left & Right 3-into-1 Collector Junction Volumes
     float collectorP[2] = { 0.0f, 0.0f };
     float collectorT[2] = { 650.0f, 650.0f };
@@ -391,13 +391,14 @@ struct GT3GasNetwork {
             intakeRunners[i].init(
                 static_cast<float>(cfg.intakeRunnerLen),
                 static_cast<float>(cfg.intakeRunnerDiam),
-                305.0f, 0.024f, cfg.hasTurbo ? 115.0f : 98.0f // realistic bellmouth + curved port boundary damping
+                305.0f, 0.024f, (cfg.hasTurbo || cfg.hasSupercharger) ? 115.0f : 98.0f // realistic bellmouth + curved port boundary damping
             );
             // Realistic intake port wall heating above ambient (higher on air-cooled RE 650 twin & Splendor single!)
             intakeRunners[i].wallHeatCoeff = 14.0f;
             intakeRunners[i].wallCoolCoeff = (cfg.layout == EngineLayout::ParallelTwin270 || cfg.layout == EngineLayout::SingleCyl) ? 95.0f : 58.0f;
+            float primLen = static_cast<float>(std::max(cfg.exhPrimaryLen[i], 0.30));
             exhPrimaries[i].init(
-                static_cast<float>(cfg.exhPrimaryLen[i]),
+                primLen,
                 static_cast<float>(cfg.exhPrimaryDiam),
                 700.0f, 0.026f, cfg.hasTurbo ? 68.0f : 72.0f // 3D bent header + collector cone scattering loss
             );

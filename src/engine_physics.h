@@ -125,6 +125,8 @@ struct TelemetrySnapshot {
     EngineLayout layout = EngineLayout::FlatBoxer6;
     int numCylinders = 6;
     bool hasTurbo = false;
+    bool hasSupercharger = false;
+    float scBypassOpen = 1.0f; // [0..1] live IHI twin-screw bypass valve state!
 
     double crankAngleRad = 0.0;
     double rpm = 0.0;
@@ -298,12 +300,15 @@ public:
     double peakPSmoothBar = 1.0;
     double avgExhTempK = 550.0;
 
-    // Sequential Twin-Turbocharger + Intercooler + BOV State (Toyota Supra 2JZ-GTE)
+    // Sequential Twin-Turbocharger (Supra 2JZ-GTE) & Belt-Driven IHI 2.38L Twin-Screw Supercharger (Hellcat V8)
     double turboRpm = 14000.0;
     double turboBoostPa = 0.0;       // post-intercooler plenum feed gauge pressure (Pa)
     double turboChargeTempK = 298.0; // post-intercooler air temperature (K)
     double turboAngleRad = 0.0;
-    double turboBladePhase = 0.0;
+    double turboBladePhase = 0.0;    // turbo blade-pass OR supercharger 3-lobe male rotor phase
+    double scFemalePhase = 0.0;      // supercharger 5-lobe female rotor mesh phase
+    double scBypassOpen = 1.0;       // [0..1] electronic bypass flap (open at idle, slams shut at WOT!)
+    double scParasiticTorque = 0.0;  // real belt-driven crankshaft compression work load (Nm, ~80 hp @ 6,200 RPM!)
     double bovTimer = 0.0;
     double bovPeakBoostBar = 0.0;
     float  bovVentLevel = 0.0f;
@@ -465,11 +470,14 @@ public:
         prevVehicleSpeed = 0.0;
         vehAccelSmooth = 0.0;
 
-        turboRpm = cfg.hasTurbo ? 14000.0 : 0.0;
+        turboRpm = cfg.hasTurbo ? 14000.0 : (cfg.hasSupercharger && startRunning ? cfg.idleRpm * cfg.scPulleyRatioStock : 0.0);
         turboBoostPa = 0.0;
         turboChargeTempK = 298.0;
         turboAngleRad = 0.0;
         turboBladePhase = 0.0;
+        scFemalePhase = 0.0;
+        scBypassOpen = 1.0;
+        scParasiticTorque = 0.0;
         bovTimer = 0.0;
         bovPeakBoostBar = 0.0;
         bovVentLevel = 0.0f;
@@ -1014,7 +1022,7 @@ public:
         double rpmNorm = std::clamp((rpm - cfg.idleRpm) / std::max(cfg.redlineRpm - cfg.idleRpm, 1000.0), 0.0, 1.0);
         double baseSpark = cfg.baseSparkLow + (cfg.baseSparkHigh - cfg.baseSparkLow) * rpmNorm
                          + 6.5 * (1.0 - load) * std::clamp((rpm - cfg.idleRpm) / 3000.0, 0.0, 1.0);
-        if (cfg.hasTurbo && turboBoostPa > 10000.0) {
+        if ((cfg.hasTurbo || cfg.hasSupercharger) && turboBoostPa > 10000.0) {
             // Knock-safe spark retard under high boost (~4.2 deg per bar of boost!)
             baseSpark -= (turboBoostPa * 1e-5) * 4.2;
         }
@@ -1046,8 +1054,44 @@ public:
         exhaustValveOpen += (tgtExhValve - exhaustValveOpen) * static_cast<float>(DT / 0.035);
     }
 
-    // Thermodynamic Twin-Turbocharger + Front-Mount Intercooler + Wastegate Model (2JZ-GTE)
+    // Thermodynamic Twin-Turbocharger (2JZ-GTE) & Belt-Driven IHI 2.38L Twin-Screw Supercharger (Hellcat V8)
     void stepTurbocharger(const SimControls& ctrl, double totalExhMdot, double rpm) noexcept {
+        if (cfg.hasSupercharger) {
+            // 1. Direct Crankshaft Belt-Driven Twin-Screw Rotor Speed (ZERO lag!)
+            double ratio = ctrl.highBoostMode ? cfg.scPulleyRatioHigh : cfg.scPulleyRatioStock;
+            turboRpm = rpm * ratio; // up to 15,147 RPM stock / 16,988 RPM Redeye @ 6,200 RPM!
+            turboAngleRad += (turboRpm * TWO_PI / 60.0) * DT;
+            if (turboAngleRad > TWO_PI) turboAngleRad -= TWO_PI;
+
+            // 2. Electronic Bypass Valve: open at idle/cruise (zero pumping drag), slams shut in ~32ms on throttle!
+            double targetBypass = 1.0 - std::clamp((throttleActual - 0.14) / 0.36, 0.0, 1.0);
+            scBypassOpen += (targetBypass - scBypassOpen) * (DT / 0.032);
+
+            // 3. Real Positive-Displacement IHI Twin-Screw Boost Envelope (accounts for low-speed rotor clearance
+            //    slip & SRT factory electronic bypass ramp: ~5.5 psi @ 1.5k -> ~9.8 psi @ 4.8k -> 11.6 psi @ 6.0k!)
+            double maxBoostBar = ctrl.highBoostMode ? cfg.turboMaxBoostHighBar : cfg.turboMaxBoostStockBar;
+            double scVolEff = std::clamp(0.40 + 0.60 * std::pow(std::clamp(rpm / 5600.0, 0.0, 1.0), 0.72), 0.40, 1.0);
+            double targetBoostBar = maxBoostBar * scVolEff * (1.0 - scBypassOpen);
+            if (rpm < 200.0) targetBoostBar = 0.0;
+            turboBoostPa += (targetBoostBar * 1e5 - turboBoostPa) * (DT / 0.028);
+            turboBoostPa = std::clamp(turboBoostPa, 0.0, 1.45e5);
+
+            // 4. Real Adiabatic Lysholm Compression Work + Twin Air-to-Water Intercooler Bricks (~72% eff)
+            double pr = (PhysicalConstants::AMBIENT_PRESSURE + turboBoostPa) / PhysicalConstants::AMBIENT_PRESSURE;
+            double tCompOut = PhysicalConstants::AMBIENT_TEMP * (1.0 + (std::pow(pr, 0.2857) - 1.0) / 0.76);
+            turboChargeTempK = PhysicalConstants::AMBIENT_TEMP + 0.28 * (tCompOut - PhysicalConstants::AMBIENT_TEMP);
+
+            // 5. Authentic Parasitic Crankshaft Supercharger Drive Torque (~80 hp @ 6,200 RPM WOT!)
+            double mDotSc = (turboRpm / 60.0) * cfg.scDispPerRev * PhysicalConstants::AIR_DENSITY * (1.0 - 0.85 * scBypassOpen);
+            double deltaT = std::max(0.0, tCompOut - PhysicalConstants::AMBIENT_TEMP);
+            double scPowerW = (mDotSc * 1005.0 * deltaT) / 0.90 + 380.0 * (turboRpm / 15000.0);
+            scParasiticTorque = (omega > 10.0) ? std::clamp(scPowerW / omega, 0.0, 145.0) : 0.0;
+            bovVentLevel = 0.0f;
+            return;
+        }
+        scBypassOpen = 1.0;
+        scParasiticTorque = 0.0;
+
         if (!cfg.hasTurbo) {
             turboRpm = 0.0;
             turboBoostPa = 0.0;
@@ -1144,7 +1188,7 @@ public:
         const double inDurDeg = ivcDeg - ivoDeg;
         const double exDurDeg = evcDeg - evoDeg;
 
-        double targetLambda = (throttleActual > 0.68 || (cfg.hasTurbo && turboBoostPa > 25000.0))
+        double targetLambda = (throttleActual > 0.68 || ((cfg.hasTurbo || cfg.hasSupercharger) && turboBoostPa > 25000.0))
                             ? cfg.wotLambda : 1.00;
         double targetAfr = PhysicalConstants::STOICH_AFR * targetLambda;
         afrSmooth += (targetAfr - afrSmooth) * (DT / 0.05);
@@ -1382,7 +1426,7 @@ public:
             starterLoadFrac = std::clamp(1.0 - 0.65 * spdFrac, 0.25, 1.0);
         }
 
-        double netEngineTorque = totalGasTorque + totalInertTorque - fricTorque + starterTorque;
+        double netEngineTorque = totalGasTorque + totalInertTorque - fricTorque - scParasiticTorque + starterTorque;
         double loadTorque = 0.0;
         double totalInertia = cfg.engineInertia;
         double finalDrive = ctrl.shortFinalDrive ? cfg.finalDriveAlt : cfg.finalDriveStd;
@@ -1442,8 +1486,8 @@ public:
                     dynoSweepActive = false;
                 }
                 double errRpm = rpm - dynoSweepRpm;
-                dynoPidInt = std::clamp(dynoPidInt + errRpm * (2.2 * dynoScale) * DT, 0.0, 950.0);
-                dynoLoadTorque = std::clamp(dynoPidInt + errRpm * (1.20 * dynoScale) + rpmDotSmooth * (0.040 * dynoScale), 0.0, 1050.0);
+                dynoPidInt = std::clamp(dynoPidInt + errRpm * (2.2 * dynoScale) * DT, 0.0, 1500.0);
+                dynoLoadTorque = std::clamp(dynoPidInt + errRpm * (1.20 * dynoScale) + rpmDotSmooth * (0.040 * dynoScale), 0.0, 1700.0);
                 loadTorque = dynoLoadTorque;
                 if (rpm >= 1600.0 && rpm <= cfg.redlineRpm + 50.0) {
                     int dBin = static_cast<int>(std::round((rpm - 1000.0) / 200.0));
@@ -1470,8 +1514,8 @@ public:
             double dynoScale = std::clamp(cfg.engineInertia / 0.148, 0.025, 1.50);
             double errRpm = rpm - ctrl.dynoHoldRpm;
             if (errRpm > -80.0) {
-                dynoPidInt = std::clamp(dynoPidInt + errRpm * (1.8 * dynoScale) * DT, 0.0, 950.0);
-                dynoLoadTorque = std::clamp(dynoPidInt + errRpm * (0.95 * dynoScale) + rpmDotSmooth * (0.045 * dynoScale), 0.0, 1050.0);
+                dynoPidInt = std::clamp(dynoPidInt + errRpm * (1.8 * dynoScale) * DT, 0.0, 1500.0);
+                dynoLoadTorque = std::clamp(dynoPidInt + errRpm * (0.95 * dynoScale) + rpmDotSmooth * (0.045 * dynoScale), 0.0, 1700.0);
             } else {
                 dynoPidInt *= (1.0 - DT * 4.0);
                 dynoLoadTorque = std::max(0.0, dynoPidInt);
@@ -1486,7 +1530,7 @@ public:
         crankAngle += dThetaRad;
         if (crankAngle >= FOUR_PI) crankAngle -= FOUR_PI;
 
-        double instBrakeT = totalGasTorque - fricTorque;
+        double instBrakeT = totalGasTorque - fricTorque - scParasiticTorque;
         prevTorqueSmooth += (instBrakeT - prevTorqueSmooth) * (DT / 0.025);
         double alphaSmooth = DT / ((nCyl == 1) ? 0.160 : 0.045);
         brakeTorqueSmooth += (instBrakeT - brakeTorqueSmooth) * alphaSmooth;
@@ -1557,9 +1601,34 @@ public:
         float inL = pipes.intakeSnorkels[0].radiatedPressure * inGain * dispGain;
         float inR = pipes.intakeSnorkels[rIdx].radiatedPressure * inGain * dispGain;
 
-        // 3. Computed Twin-Turbocharger Spool Whine + BOV / Compressor Surge "Stututu" Flutter (Supra 2JZ-GTE!)
+        // 3. Computed Twin-Turbo Spool/BOV (Supra 2JZ) OR Belt-Driven IHI Twin-Screw Supercharger Whine (Hellcat V8!)
         float turboSound = 0.0f;
-        if (cfg.hasTurbo) {
+        if (cfg.hasSupercharger && turboRpm > 400.0) {
+            // Exact IHI 2.38L 3-lobe male / 5-lobe female helical screw rotor mesh frequencies:
+            //   e.g. @ 6,200 RPM (15,147 rotor RPM): f3 = 757 Hz, f5 = 1,262 Hz, 2*f5 = 2,524 Hz!
+            double fMale = std::clamp((turboRpm / 60.0) * 3.0, 35.0, 6500.0);
+            double fFem  = std::clamp((turboRpm / 60.0) * 5.0, 60.0, 10500.0);
+            turboBladePhase += fMale * TWO_PI * DT;
+            if (turboBladePhase > TWO_PI) turboBladePhase -= TWO_PI;
+            scFemalePhase += fFem * TWO_PI * DT;
+            if (scFemalePhase > TWO_PI) scFemalePhase -= TWO_PI;
+
+            // Quiet mechanical gear mesh at idle when bypass valve is open; SCREAMING siren when bypass slams shut!
+            float loadClosed = static_cast<float>(1.0 - 0.88 * scBypassOpen);
+            float spdScale   = static_cast<float>(std::clamp(turboRpm / 12000.0, 0.06, 1.40));
+            float boostScale = static_cast<float>(0.35 + 0.65 * std::clamp(turboBoostPa / 75000.0, 0.0, 1.35));
+            float whineAmp   = 0.255f * loadClosed * spdScale * boostScale;
+            // Helical twin-screw acoustic harmonic signature (fundamental 3-lobe + piercing 5-lobe + discharge port 2x!)
+            float p3 = static_cast<float>(turboBladePhase);
+            float p5 = static_cast<float>(scFemalePhase);
+            float scream = 0.26f * std::sin(p3)
+                         + 0.46f * std::sin(p5)
+                         + 0.26f * std::sin(2.0f * p5)
+                         + 0.14f * std::sin(3.0f * p3);
+            // Subtle high-velocity helical air-compression hiss modulated by rotor speed
+            float scAir = 0.055f * loadClosed * spdScale * rL;
+            turboSound = whineAmp * scream + scAir;
+        } else if (cfg.hasTurbo) {
             double bladeHz = std::clamp((turboRpm / 60.0) * 6.0, 400.0, 14500.0);
             turboBladePhase += bladeHz * TWO_PI * DT;
             if (turboBladePhase > TWO_PI) turboBladePhase -= TWO_PI;
@@ -1634,8 +1703,10 @@ public:
         // 6. Physically-Merged Far-Field Stereo Routing
         //    (Both tailpipes sum naturally at the listener so odd bank half-orders cancel cleanly!)
         //    Royal Enfield 650 keeps slightly wider twin-silencer L/R separation; center-exit engines merge tightly.
-        float wMain = (cfg.layout == EngineLayout::ParallelTwin270) ? 0.66f : 0.58f;
-        float wCross = (cfg.layout == EngineLayout::ParallelTwin270) ? 0.44f : 0.52f;
+        float wMain = (cfg.layout == EngineLayout::ParallelTwin270) ? 0.66f
+                    : (cfg.layout == EngineLayout::V8Supercharged)  ? 0.64f : 0.58f;
+        float wCross = (cfg.layout == EngineLayout::ParallelTwin270) ? 0.44f
+                     : (cfg.layout == EngineLayout::V8Supercharged)  ? 0.46f : 0.52f;
         float busExL = 0.0f, busExR = 0.0f;
         float busDirL = 0.0f, busDirR = 0.0f;
         switch (ctrl.micPos) {
@@ -1713,6 +1784,8 @@ public:
         snap.layout = cfg.layout;
         snap.numCylinders = cfg.numCylinders;
         snap.hasTurbo = cfg.hasTurbo;
+        snap.hasSupercharger = cfg.hasSupercharger;
+        snap.scBypassOpen = static_cast<float>(scBypassOpen);
         snap.crankAngleRad = crankAngle;
         snap.rpm = omega * 60.0 / TWO_PI;
         snap.redlineRpm = cfg.redlineRpm;

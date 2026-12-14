@@ -218,5 +218,7 @@ int main() {
     validateOneEngine(EngineId::MarutiSwift_K12N, false);
     validateOneEngine(EngineId::RoyalEnfield_650, false);
     validateOneEngine(EngineId::HeroSplendor_100, false);
+    validateOneEngine(EngineId::DodgeHellcat_62V8, false);
+    validateOneEngine(EngineId::DodgeHellcat_62V8, true);
     return 0;
 }

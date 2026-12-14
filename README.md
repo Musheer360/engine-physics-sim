@@ -1,6 +1,6 @@
 # 1:1 Multi-Engine Physics & Acoustic Simulator
 
-A native Windows C++20, hardware-accelerated, **zero-static-asset** 1:1 Internal Combustion Engine Physics & Real-Time Acoustic Simulator featuring **6 researched real-world engines** (3 global icons + 3 Indian icons), Direct3D 11 + 4× MSAA Ange-inspired low-key silhouette visuals, and native 48 kHz IEEE-Float WASAPI audio computed live at 96 kHz with AVX2+FMA3.
+A native Windows C++20, hardware-accelerated, **zero-static-asset** 1:1 Internal Combustion Engine Physics & Real-Time Acoustic Simulator featuring **7 researched real-world engines** (4 global icons + 3 Indian icons), Direct3D 11 + 4× MSAA Ange-inspired low-key silhouette visuals, and native 48 kHz IEEE-Float WASAPI audio computed live at 96 kHz with AVX2+FMA3.
 
 > **Zero static media assets:** No `.wav`, `.mp3`, `.png`, `.jpg`, `.obj`, or `.ttf` files are used at runtime. Every sound sample is synthesized from 96,000 Hz 1D compressible pipe wave propagation, Levine-Schwinger open-pipe radiation, turbulent eddy micro-jitter, AVX2 2,048-tap FIR spatial convolution, and mechanical/turbo acoustics. Every cylinder bore, piston, forged H-beam conrod, orthographic crankshaft, glowing exhaust header, turbo impeller, oscilloscope, FFT, dyno curve, and HUD glyph is rendered procedurally on the GPU.
 
@@ -16,6 +16,7 @@ A native Windows C++20, hardware-accelerated, **zero-static-asset** 1:1 Internal
 | **`F4`** | **Maruti Suzuki Swift `K12N`** *(India)* | 1.2L DualJet Dual-VVT I4 (`1-3-4-2`) | `73.0 × 71.5 mm` (`1,197 cc`) | `137.5 mm` / `12.0:1` | `750` / `6,500 RPM` | 5-Spd (`4.388` / `4.687`) | `90.7 PS` (`89.7 PS`) / `113 Nm` (`113 Nm`) — `0–100: 9.71 s` |
 | **`F5`** | **Royal Enfield Interceptor 650** *(India)* | 648cc 270° Parallel-Twin (`1-2`) | `78.0 × 67.8 mm` (`648 cc`) | `124.5 mm` / `9.5:1` | `1,200` / `7,500 RPM` | 6-Spd (`5.195` total) | `46.9 PS` (`47.6 PS`) / `52.7 Nm` (`52.3 Nm`) — `0–100: 5.89 s` |
 | **`F6`** | **Hero Splendor Plus** *(India)* | 97.2cc Air-Cooled 2V Single (`0.5×`) | `50.0 × 49.5 mm` (`97.2 cc`) | `94.2 mm` / `9.9:1` | `1,400` / `8,800 RPM` | 4-Spd (`11.698` total) | `7.91 PS` (`8.02 PS`) / `7.83 Nm` (`8.05 Nm`) — `0–60: 7.68 s` |
+| **`F7`** | **Dodge Challenger SRT Hellcat** | 6.2L Supercharged Cross-Plane HEMI V8 (`1-8-4-3-6-5-7-2`) | `103.9 × 90.9 mm` (`6,166 cc`) | `157.5 mm` / `9.5:1` | `620` / `6,200 RPM` | TR-6060 6-Spd (`3.70` / `3.90`) | Stock (11.6 psi): `722 PS` (`727 PS`) / `972 Nm` (`881 Nm`) — `0–100: 3.53 s`<br>Redeye (14.8 psi): `803 PS / 1,076 Nm` |
 
 ---
 
@@ -23,7 +24,9 @@ A native Windows C++20, hardware-accelerated, **zero-static-asset** 1:1 Internal
 
 - **NASA Glenn 7-Coefficient Thermochemistry (`src/thermodynamics.h`)**: Official CEA polynomials (`200–6,000 K`) for real-gas $c_p(T), \gamma(T), R$, Woschni (1967) wall heat transfer, Wiebe combustion heat release, and Chen-Flynn + Stribeck friction.
 - **96 kHz AVX2+FMA3 1D Acoustic-Convective Pipe Solver (`src/gas_dynamics_1d.h`)**: Staggered pressure/velocity wave cells, unconditionally stable implicit backward-Euler thermal advection, pleated air-filter damping, 3D collector scattering, Stefan-Boltzmann glowing stainless headers, and Levine-Schwinger monopole radiation (supports both dual-bank and true single-bank single-cylinder exhausts).
-- **Thermodynamic Twin-Turbo + Intercooler + BOV Surge (`2JZ-GTE`)**: Shaft inertia spool up to `148,000 RPM`, wastegate boost control (`Stock` / `Stage-2`), compressor whine, and throttle-lift BOV vent / compressor surge flutter.
+- **Thermodynamic Twin-Turbo (`2JZ-GTE`) & Belt-Driven IHI 2.38L Twin-Screw Supercharger (`Hellcat V8`)**:
+  - Supra 2JZ: Exhaust-driven shaft inertia spool up to `148,000 RPM`, wastegate boost control (`Stock` / `Stage-2`), compressor whine, and throttle-lift BOV / surge flutter.
+  - Challenger Hellcat: Crankshaft belt-driven `3`-lobe male / `5`-lobe female helical screw (`2.443:1` stock / `2.74:1` Redeye pulley up to `17,000 RPM`), electronic bypass valve, real `~77–105 PS` parasitic crankshaft drive load, dual air-to-water intercooler bricks, and authentic twin-screw supercharger whine!
 - **Full Interactive Clutch & Manual Transmission (`src/engine_physics.h`)**:
   - Progressive S-curve friction bite zone (`12%–88%` slip launches, `>88%` disengaged, `<12%` locked).
   - **`CLUTCH: MANUAL` / `CLUTCH: AUTO`** toggle: shifting into gear without clutching in Manual mode plays computed metallic brass-synchro grind audio and flashes a warning banner; shifting with clutch plays a crisp shift-fork click.
@@ -57,7 +60,7 @@ python -m ziglang c++ -std=c++20 -O3 -mavx2 -mfma -DNDEBUG -Isrc tests\validate_
 
 | Input | Action |
 |---|---|
-| **`F1` – `F6`** (or click top cards) | Switch Engine (`GT3` / `Supra 2JZ` / `Hayabusa` / `Swift K12N` / `RE 650` / `Splendor 100`) |
+| **`F1` – `F7`** (or click top cards) | Switch Engine (`GT3` / `Supra 2JZ` / `Hayabusa` / `Swift K12N` / `RE 650` / `Splendor` / `Hellcat V8`) |
 | **`SPACE` / `W` / `Up`** (or drag bar) | Throttle pedal |
 | **`S` / `Down`** (or drag bar) | Brake pedal |
 | **`C` / `Shift`** (or drag bar) | Clutch pedal (hold `>55%` to shift in `CLUTCH: MANUAL`) |
@@ -67,5 +70,5 @@ python -m ziglang c++ -std=c++20 -O3 -mavx2 -mfma -DNDEBUG -Isrc tests\validate_
 | **`Enter`** | Start/Stop Auto Drive (in Auto Drive) or Start Automated WOT Dyno Pull |
 | **`F11` / `Alt+Enter`** (or **`FULL`** btn) | Toggle Borderless Fullscreen (`Esc` exits fullscreen first) |
 | **`I`** / **`K`** | Hold 12V Starter / Toggle Ignition On-Off |
-| **`X`** / **`G`** | Cycle Exhaust Valve (or Supra Stock/Stage-2 Boost) / Toggle Final Drive Ratio |
+| **`X`** / **`G`** | Cycle Exhaust Valve (or Supra Boost / Hellcat Stock-Redeye Pulley) / Toggle Final Drive Ratio |
 | **`M`** / **`V`** / **`R`** / **`Backspace`** | Cycle Mic Position / Toggle Full Engine vs. Cyl Zoom / Record 48 kHz WAV / Reset |

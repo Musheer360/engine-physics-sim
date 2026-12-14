@@ -224,6 +224,11 @@ private:
                 shellAmp = 0.028f;
                 shellFreq1 = 960.0f; shellFreq2 = 2350.0f;
                 break;
+            case EngineId::DodgeHellcat_62V8:
+                irCutoffHz = muffled ? 2000.0f : 5600.0f; // Deep thunderous 2.75" dual stainless HEMI V8 roar
+                shellAmp = muffled ? 0.022f : 0.048f;
+                shellFreq1 = 580.0f; shellFreq2 = 1480.0f;
+                break;
         }
 
         float diffuseAmp = 0.035f;

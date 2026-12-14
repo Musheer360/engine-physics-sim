@@ -35,6 +35,7 @@ enum class UiActionId : int {
     SelectSwift,
     SelectRE650,
     SelectSplendor,
+    SelectHellcat,
     TabOverview,
     TabDyno,
     TabCylinders,
@@ -315,6 +316,7 @@ public:
             case EngineId::MarutiSwift_K12N:  return { 0.18f, 0.90f, 0.62f, 1.0f }; // Swift K12N Indian Emerald-Teal
             case EngineId::RoyalEnfield_650:  return { 0.95f, 0.56f, 0.20f, 1.0f }; // Royal Enfield 650 Heritage Copper
             case EngineId::HeroSplendor_100:  return { 0.94f, 0.26f, 0.38f, 1.0f }; // Hero Splendor Iconic Crimson-Red
+            case EngineId::DodgeHellcat_62V8: return { 0.74f, 0.36f, 1.00f, 1.0f }; // Dodge SRT Plum Crazy Violet!
             case EngineId::PorscheGT3_992:
             default:                          return { 0.98f, 0.80f, 0.14f, 1.0f }; // Porsche Racing Yellow
         }
@@ -897,19 +899,20 @@ float4 PS_Text(PSIn i) : SV_TARGET {
         addRect(r.x, r.y, r.w, r.h, { 0.052f, 0.062f, 0.084f, 1.0f });
         addRect(r.x, r.y + r.h - 2.0f, r.w, 2.0f, accent);
 
-        // 6 Clean Engine Selector Cards on the Left (3 Global Icons + 3 Indian Icons!)
+        // 7 Clean Engine Selector Cards on the Left (4 Global Icons + 3 Indian Icons!)
         struct EngTab { EngineId id; UiActionId act; const char* title; const char* sub; Color4 col; };
-        EngTab tabs[6] = {
-            { EngineId::PorscheGT3_992,    UiActionId::SelectGT3,      "F1 PORSCHE GT3",   "4.0L Flat-6 | 9,000",   engineAccent(EngineId::PorscheGT3_992) },
-            { EngineId::ToyotaSupra_2JZ,   UiActionId::SelectSupra,    "F2 SUPRA 2JZ",     "3.0L TT I6 | 7,200",    engineAccent(EngineId::ToyotaSupra_2JZ) },
-            { EngineId::SuzukiHayabusa_G3, UiActionId::SelectHayabusa, "F3 HAYABUSA",      "1.34L I4 | 11,000",     engineAccent(EngineId::SuzukiHayabusa_G3) },
-            { EngineId::MarutiSwift_K12N,  UiActionId::SelectSwift,    "F4 SWIFT K12N",    "1.2L IN Car | 6,500",   engineAccent(EngineId::MarutiSwift_K12N) },
-            { EngineId::RoyalEnfield_650,  UiActionId::SelectRE650,    "F5 RE 650 TWIN",   "648cc Twin | 7,500",    engineAccent(EngineId::RoyalEnfield_650) },
-            { EngineId::HeroSplendor_100,  UiActionId::SelectSplendor, "F6 SPLENDOR 100",  "97cc Single | 8,800",   engineAccent(EngineId::HeroSplendor_100) }
+        EngTab tabs[7] = {
+            { EngineId::PorscheGT3_992,    UiActionId::SelectGT3,      "F1 GT3 992",     "4.0L F6 | 9.0k",     engineAccent(EngineId::PorscheGT3_992) },
+            { EngineId::ToyotaSupra_2JZ,   UiActionId::SelectSupra,    "F2 SUPRA 2JZ",   "3.0L TT | 7.2k",     engineAccent(EngineId::ToyotaSupra_2JZ) },
+            { EngineId::SuzukiHayabusa_G3, UiActionId::SelectHayabusa, "F3 HAYABUSA",    "1.34L I4 | 11k",     engineAccent(EngineId::SuzukiHayabusa_G3) },
+            { EngineId::MarutiSwift_K12N,  UiActionId::SelectSwift,    "F4 SWIFT K12N",  "1.2L IN | 6.5k",     engineAccent(EngineId::MarutiSwift_K12N) },
+            { EngineId::RoyalEnfield_650,  UiActionId::SelectRE650,    "F5 RE 650",      "648cc IN | 7.5k",    engineAccent(EngineId::RoyalEnfield_650) },
+            { EngineId::HeroSplendor_100,  UiActionId::SelectSplendor, "F6 SPLENDOR",    "97cc IN | 8.8k",     engineAccent(EngineId::HeroSplendor_100) },
+            { EngineId::DodgeHellcat_62V8, UiActionId::SelectHellcat,  "F7 HELLCAT V8",  "6.2L SC | 6.2k",     engineAccent(EngineId::DodgeHellcat_62V8) }
         };
         float tx = 12.0f;
-        float gapX = 6.0f;
-        float tabW = std::clamp((r.w - 472.0f - gapX * 5.0f) / 6.0f, 128.0f, 224.0f);
+        float gapX = 5.0f;
+        float tabW = std::clamp((r.w - 472.0f - gapX * 6.0f) / 7.0f, 114.0f, 198.0f);
         for (const auto& t : tabs) {
             bool active = (snap.engineId == t.id);
             UiRect br{ tx, 8.0f, tabW, r.h - 16.0f };
@@ -918,8 +921,8 @@ float4 PS_Text(PSIn i) : SV_TARGET {
             addRect(br.x, br.y, br.w, br.h, bg);
             addRectOutline(br.x, br.y, br.w, br.h, active ? 1.8f : 1.0f, active ? t.col : Color4{ 0.18f, 0.22f, 0.30f, 1.0f });
             if (active) addRect(br.x, br.y, 4.0f, br.h, t.col);
-            addText(br.x + 9.0f, br.y + 6.0f, t.title, 0.90f, active ? t.col : Color4{ 0.85f, 0.89f, 0.94f, 1.0f });
-            addText(br.x + 9.0f, br.y + 24.0f, t.sub, 0.76f, { 0.58f, 0.66f, 0.78f, 1.0f });
+            addText(br.x + 8.0f, br.y + 6.0f, t.title, 0.88f, active ? t.col : Color4{ 0.85f, 0.89f, 0.94f, 1.0f });
+            addText(br.x + 8.0f, br.y + 24.0f, t.sub, 0.74f, { 0.58f, 0.66f, 0.78f, 1.0f });
             buttons.push_back({ br, t.act });
             tx += tabW + gapX;
         }
@@ -970,11 +973,15 @@ float4 PS_Text(PSIn i) : SV_TARGET {
         if (viewMode == 1) {
             if (cfg.layout == EngineLayout::FlatBoxer6)
                 EngineVisualizer<RendererD3D11>::drawZoomedBoxerPair(*this, stage, snap, cfg, accent, animTime);
+            else if (cfg.layout == EngineLayout::V8Supercharged)
+                EngineVisualizer<RendererD3D11>::drawZoomedV8Pair(*this, stage, snap, cfg, accent, animTime);
             else
                 EngineVisualizer<RendererD3D11>::drawZoomedInlineCylinder(*this, stage, snap, cfg, accent, animTime);
         } else {
             if (cfg.layout == EngineLayout::FlatBoxer6)
                 EngineVisualizer<RendererD3D11>::drawFullBoxer6(*this, stage, snap, cfg, animTime);
+            else if (cfg.layout == EngineLayout::V8Supercharged)
+                EngineVisualizer<RendererD3D11>::drawFullV8Supercharged(*this, stage, snap, cfg, accent, animTime);
             else
                 EngineVisualizer<RendererD3D11>::drawFullInlineEngine(*this, stage, snap, cfg, accent, animTime);
         }
@@ -1062,7 +1069,11 @@ float4 PS_Text(PSIn i) : SV_TARGET {
         };
 
         char s1[96], s2[96];
-        if (cfg.hasTurbo) {
+        if (cfg.hasSupercharger) {
+            std::snprintf(s1, sizeof(s1), "%+.2f BAR", snap.turboBoostBar);
+            std::snprintf(s2, sizeof(s2), "%+.1f PSI  |  %.1fk ROTOR", snap.turboBoostBar * 14.5038, snap.turboRpm * 0.001);
+            drawStat(0, 0, "SUPERCHARGER", s1, s2, accent);
+        } else if (cfg.hasTurbo) {
             std::snprintf(s1, sizeof(s1), "%+.2f BAR", snap.turboBoostBar);
             std::snprintf(s2, sizeof(s2), "%+.1f PSI  |  %.0fk RPM", snap.turboBoostBar * 14.5038, snap.turboRpm * 0.001);
             drawStat(0, 0, "TURBO BOOST", s1, s2, { 1.0f, 0.44f, 0.18f, 1.0f });
@@ -1229,9 +1240,10 @@ float4 PS_Text(PSIn i) : SV_TARGET {
         addTextRight(ptR.x + ptR.w - 12.0f, ptR.y + 9.0f, stats, 0.86f, { 1.0f, 0.72f, 0.36f, 1.0f });
 
         px = ptR.x + 46.0f; py = ptR.y + 30.0f; pw = ptR.w - 60.0f; ph = ptR.h - 52.0f;
-        static constexpr Color4 cCols[6] = {
+        static constexpr Color4 cCols[8] = {
             { 1.00f, 0.80f, 0.16f, 1.0f }, { 0.28f, 0.86f, 1.00f, 0.9f }, { 0.36f, 0.94f, 0.56f, 0.9f },
-            { 1.00f, 0.44f, 0.20f, 0.9f }, { 0.86f, 0.48f, 1.00f, 0.9f }, { 1.00f, 0.34f, 0.60f, 0.9f }
+            { 1.00f, 0.44f, 0.20f, 0.9f }, { 0.86f, 0.48f, 1.00f, 0.9f }, { 1.00f, 0.34f, 0.60f, 0.9f },
+            { 0.52f, 0.72f, 1.00f, 0.9f }, { 0.96f, 0.92f, 0.44f, 0.9f }
         };
         for (int c = 0; c < cfg.numCylinders; ++c) {
             int shift = static_cast<int>(cfg.firingOffsetDeg[c] * 0.5);
@@ -1282,7 +1294,12 @@ float4 PS_Text(PSIn i) : SV_TARGET {
         addButton({ r.x + b2 + 10, cy, b2, 34.0f }, "DYNO ROOM",      UiActionId::MicDynoCell,  ctrl.micPos == MicPosition::DynoCell,      micCol, 0.98f);
         cy += 48.0f;
 
-        if (cfg.hasTurbo) {
+        if (cfg.hasSupercharger) {
+            addText(r.x, cy, "SUPERCHARGER PULLEY [X]", 0.96f, accent);
+            cy += 20.0f;
+            addButton({ r.x,           cy, b2, 38.0f }, "STOCK (11.6 PSI)",  UiActionId::BoostStock, !ctrl.highBoostMode, { 0.35f, 0.82f, 1.0f, 1.0f }, 0.96f);
+            addButton({ r.x + b2 + 10, cy, b2, 38.0f }, "REDEYE (14.8 PSI)", UiActionId::BoostHigh,   ctrl.highBoostMode, accent, 0.96f);
+        } else if (cfg.hasTurbo) {
             addText(r.x, cy, "TWIN-TURBO BOOST MAP [X]", 0.96f, { 1.0f, 0.64f, 0.32f, 1.0f });
             cy += 20.0f;
             addButton({ r.x,           cy, b2, 38.0f }, "STOCK (0.52 BAR)",    UiActionId::BoostStock, !ctrl.highBoostMode, { 0.35f, 0.82f, 1.0f, 1.0f }, 0.96f);
@@ -1573,7 +1590,10 @@ float4 PS_Text(PSIn i) : SV_TARGET {
                   UiActionId::HoldStarter, dispStart, { 0.98f, 0.74f, 0.14f, 1.0f }, 0.98f);
         ry += bh + 12.0f;
 
-        if (cfg.hasTurbo) {
+        if (cfg.hasSupercharger) {
+            addButton({ rx, ry, bw, bh }, ctrl.highBoostMode ? "SC: REDEYE 15P" : "SC: STOCK 12P",
+                      UiActionId::CycleExhaustOrBoost, ctrl.highBoostMode, accent, 0.94f);
+        } else if (cfg.hasTurbo) {
             addButton({ rx, ry, bw, bh }, ctrl.highBoostMode ? "BOOST: STAGE-2" : "BOOST: STOCK",
                       UiActionId::CycleExhaustOrBoost, ctrl.highBoostMode, { 1.0f, 0.34f, 0.16f, 1.0f }, 0.98f);
         } else {
