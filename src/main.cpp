@@ -19,6 +19,22 @@ struct AppState {
     RendererD3D11 renderer;
     WasapiPhysicsAudioHost host;
     SimControls ctrl{};
+    EngineConfig cachedCfg = makeEngineConfig(EngineId::PorscheGT3_992);
+
+    const EngineConfig& getCfg() {
+        if (cachedCfg.id != ctrl.engineId) cachedCfg = makeEngineConfig(ctrl.engineId);
+        return cachedCfg;
+    }
+
+    void clearHeldInputs() {
+        keyThrottle = false;
+        keyBrake = false;
+        keyClutch = false;
+        keyStarter = false;
+        holdingStarterBtn = false;
+        mouseDown = false;
+        activeSlider = UiSliderId::None;
+    }
 
     bool running = true;
     bool mouseDown = false;
@@ -41,7 +57,7 @@ struct AppState {
     // Borderless Fullscreen State (F11 / Alt+Enter / Top-Bar Button)
     HWND hwnd = nullptr;
     bool isFullscreen = false;
-    WINDOWPLACEMENT savedWinPlacement{ sizeof(WINDOWPLACEMENT) };
+    WINDOWPLACEMENT savedWinPlacement{};
     DWORD savedWinStyle = WS_OVERLAPPEDWINDOW;
 
     void toggleFullscreen() {
@@ -50,7 +66,8 @@ struct AppState {
             savedWinStyle = static_cast<DWORD>(GetWindowLongW(hwnd, GWL_STYLE));
             savedWinPlacement.length = sizeof(WINDOWPLACEMENT);
             GetWindowPlacement(hwnd, &savedWinPlacement);
-            MONITORINFO mi{ sizeof(MONITORINFO) };
+            MONITORINFO mi{};
+            mi.cbSize = sizeof(MONITORINFO);
             if (GetMonitorInfoW(MonitorFromWindow(hwnd, MONITOR_DEFAULTTOPRIMARY), &mi)) {
                 SetWindowLongW(hwnd, GWL_STYLE, (savedWinStyle & ~WS_OVERLAPPEDWINDOW) | WS_POPUP);
                 SetWindowPos(hwnd, HWND_TOP,
@@ -79,7 +96,7 @@ struct AppState {
         throttleOwnedBySlider = false;
         brakeOwnedBySlider = false;
         clutchOwnedBySlider = false;
-        const auto cfg = makeEngineConfig(id);
+        const auto& cfg = getCfg();
         ctrl.dynoHoldRpm = std::clamp(ctrl.dynoHoldRpm, 1500.0, cfg.redlineRpm * 0.85);
     }
 
@@ -119,7 +136,7 @@ struct AppState {
     }
 
     void tryShiftGear(int targetGear) {
-        const auto cfg = makeEngineConfig(ctrl.engineId);
+        const auto& cfg = getCfg();
         targetGear = std::clamp(targetGear, 0, cfg.numGears);
         if (targetGear == ctrl.gear) return;
 
@@ -226,13 +243,14 @@ struct AppState {
         for (const auto& s : renderer.sliders) {
             if (s.id == activeSlider) {
                 float t = std::clamp((mx - s.rect.x) / std::max(s.rect.w, 1.0f), 0.0f, 1.0f);
-                const auto cfg = makeEngineConfig(ctrl.engineId);
+                const auto& cfg = getCfg();
+                double effRed = (ctrl.highBoostMode && cfg.redlineRpmHigh > 0.0) ? cfg.redlineRpmHigh : cfg.redlineRpm;
                 switch (activeSlider) {
                     case UiSliderId::Clutch:   ctrl.clutch = t; clutchOwnedBySlider = (t > 0.01f); break;
                     case UiSliderId::Throttle: ctrl.throttle = t; throttleOwnedBySlider = (t > 0.01f); break;
                     case UiSliderId::Brake:    ctrl.brake = t; brakeOwnedBySlider = (t > 0.01f); break;
                     case UiSliderId::Volume:   ctrl.masterGain = t; break;
-                    case UiSliderId::DynoRpm:  ctrl.dynoHoldRpm = 1200.0 + t * (cfg.redlineRpm - 1200.0); break;
+                    case UiSliderId::DynoRpm:  ctrl.dynoHoldRpm = 1200.0 + t * (effRed - 1200.0); break;
                     default: break;
                 }
                 break;
@@ -365,6 +383,14 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             return 0;
         }
 
+        case WM_KILLFOCUS:
+            gApp->clearHeldInputs();
+            return 0;
+
+        case WM_ACTIVATE:
+            if (LOWORD(wp) == WA_INACTIVE) gApp->clearHeldInputs();
+            return 0;
+
         case WM_KEYUP:
             switch (wp) {
                 case 'W': case VK_UP: case VK_SPACE: gApp->keyThrottle = false; break;
@@ -470,7 +496,7 @@ int main(int argc, char** argv) {
         prevTime = now;
         fpsSmooth += 0.10f * ((1.0f / dt) - fpsSmooth);
 
-        const auto cfgNow = makeEngineConfig(app.ctrl.engineId);
+        const auto& cfgNow = app.getCfg();
         if (app.activeSlider != UiSliderId::Throttle) {
             if (app.keyThrottle) {
                 app.throttleOwnedBySlider = false;

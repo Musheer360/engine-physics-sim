@@ -158,6 +158,8 @@ public:
     float scopeMono[2048]{};
     float fftDb[1024]{};
     float fftSmooth[1024]{};
+    EngineConfig cachedCfg{};
+    bool cachedCfgValid = false;
 
     ~RendererD3D11() { shutdown(); }
 
@@ -349,7 +351,11 @@ public:
             fftSmooth[i] += (target > fftSmooth[i] ? 0.55f : 0.16f) * (target - fftSmooth[i]);
         }
 
-        const EngineConfig cfg = makeEngineConfig(snap.engineId);
+        if (!cachedCfgValid || cachedCfg.id != snap.engineId) {
+            cachedCfg = makeEngineConfig(snap.engineId);
+            cachedCfgValid = true;
+        }
+        const EngineConfig& cfg = cachedCfg;
         const Color4 accent = engineAccent(snap.engineId);
 
         const float W = static_cast<float>(width);
@@ -920,9 +926,9 @@ float4 PS_Text(PSIn i) : SV_TARGET {
         struct EngTab { EngineId id; UiActionId act; const char* title; const char* sub; Color4 col; };
         EngTab tabs[7] = {
             { EngineId::PorscheGT3_992,    UiActionId::SelectGT3,      "F1 GT3 992",     "4.0L F6 | 9.0k",     engineAccent(EngineId::PorscheGT3_992) },
-            { EngineId::ToyotaSupra_2JZ,   UiActionId::SelectSupra,    "F2 SUPRA 2JZ",   "3.0L TT | 7.2k",     engineAccent(EngineId::ToyotaSupra_2JZ) },
+            { EngineId::ToyotaSupra_2JZ,   UiActionId::SelectSupra,    "F2 SUPRA 2JZ",   "3.0L TT | 6.8k",     engineAccent(EngineId::ToyotaSupra_2JZ) },
             { EngineId::SuzukiHayabusa_G3, UiActionId::SelectHayabusa, "F3 HAYABUSA",    "1.34L I4 | 11k",     engineAccent(EngineId::SuzukiHayabusa_G3) },
-            { EngineId::MarutiSwift_K12N,  UiActionId::SelectSwift,    "F4 SWIFT K12N",  "1.2L IN | 6.5k",     engineAccent(EngineId::MarutiSwift_K12N) },
+            { EngineId::MarutiSwift_K12N,  UiActionId::SelectSwift,    "F4 SWIFT K12N",  "1.2L IN | 6.25k",    engineAccent(EngineId::MarutiSwift_K12N) },
             { EngineId::RoyalEnfield_650,  UiActionId::SelectRE650,    "F5 RE 650",      "648cc IN | 7.5k",    engineAccent(EngineId::RoyalEnfield_650) },
             { EngineId::HeroSplendor_100,  UiActionId::SelectSplendor, "F6 SPLENDOR",    "97cc IN | 8.8k",     engineAccent(EngineId::HeroSplendor_100) },
             { EngineId::DodgeHellcat_62V8, UiActionId::SelectHellcat,  "F7 HELLCAT V8",  "6.2L SC | 6.2k",     engineAccent(EngineId::DodgeHellcat_62V8) }
@@ -1158,7 +1164,7 @@ float4 PS_Text(PSIn i) : SV_TARGET {
             addTextRight(px - 8.0f, gy - 5.0f, yl, 0.86f, { 0.62f, 0.68f, 0.78f, 1.0f });
         }
 
-        double maxRpm = cfg.redlineRpm;
+        double maxRpm = (snap.redlineRpm > 0.0) ? snap.redlineRpm : cfg.redlineRpm;
         auto rpmX = [&](double rpm) -> float {
             return px + static_cast<float>(std::clamp((rpm - 1000.0) / (maxRpm - 1000.0), 0.0, 1.0)) * pw;
         };
@@ -1315,19 +1321,24 @@ float4 PS_Text(PSIn i) : SV_TARGET {
             addText(r.x, cy, "SUPERCHARGER PULLEY [X]", 0.96f, accent);
             cy += 20.0f;
             addButton({ r.x,           cy, b2, 38.0f }, "STOCK (11.6 PSI)",  UiActionId::BoostStock, !ctrl.highBoostMode, { 0.35f, 0.82f, 1.0f, 1.0f }, 0.96f);
-            addButton({ r.x + b2 + 10, cy, b2, 38.0f }, "REDEYE (14.8 PSI)", UiActionId::BoostHigh,   ctrl.highBoostMode, accent, 0.96f);
+            addButton({ r.x + b2 + 10, cy, b2, 38.0f }, "REDEYE (14.9 PSI)", UiActionId::BoostHigh,   ctrl.highBoostMode, accent, 0.96f);
         } else if (cfg.hasTurbo) {
             addText(r.x, cy, "TWIN-TURBO BOOST MAP [X]", 0.96f, { 1.0f, 0.64f, 0.32f, 1.0f });
             cy += 20.0f;
-            addButton({ r.x,           cy, b2, 38.0f }, "STOCK (0.52 BAR)",    UiActionId::BoostStock, !ctrl.highBoostMode, { 0.35f, 0.82f, 1.0f, 1.0f }, 0.96f);
-            addButton({ r.x + b2 + 10, cy, b2, 38.0f }, "STAGE-2 (1.35 BAR)",  UiActionId::BoostHigh,   ctrl.highBoostMode, { 1.0f, 0.34f, 0.16f, 1.0f }, 0.96f);
-        } else {
+            addButton({ r.x,           cy, b2, 38.0f }, "STOCK (0.78 BAR)",    UiActionId::BoostStock, !ctrl.highBoostMode, { 0.35f, 0.82f, 1.0f, 1.0f }, 0.96f);
+            addButton({ r.x + b2 + 10, cy, b2, 38.0f }, "STAGE-2 (1.28 BAR)",  UiActionId::BoostHigh,   ctrl.highBoostMode, { 1.0f, 0.34f, 0.16f, 1.0f }, 0.96f);
+        } else if (cfg.hasActiveExhaust) {
             addText(r.x, cy, "SPORT EXHAUST VALVE [X]", 0.96f, { 1.0f, 0.68f, 0.30f, 1.0f });
             cy += 20.0f;
             float b3 = (r.w - 16.0f) / 3.0f;
             addButton({ r.x,                 cy, b3, 38.0f }, "AUTO",        UiActionId::PseAuto,  ctrl.exhMode == ExhaustValveMode::AutoDME,    accent, 1.0f);
             addButton({ r.x + b3 + 8.0f,     cy, b3, 38.0f }, "LOUD / OPEN", UiActionId::PseOpen,  ctrl.exhMode == ExhaustValveMode::ForceOpen,  { 1.0f, 0.36f, 0.16f, 1.0f }, 1.0f);
             addButton({ r.x + (b3 + 8.0f)*2, cy, b3, 38.0f }, "QUIET",       UiActionId::PseClose, ctrl.exhMode == ExhaustValveMode::ForceClose, { 0.36f, 0.78f, 1.0f, 1.0f }, 1.0f);
+        } else {
+            addText(r.x, cy, "EXHAUST ARCHITECTURE", 0.96f, { 0.65f, 0.75f, 0.88f, 1.0f });
+            cy += 20.0f;
+            const char* fixLbl = (cfg.fixedExhaustValveOpen > 0.5f) ? "FIXED FREE-FLOW SPORT CANISTERS" : "FIXED OEM BAFFLED SILENCER";
+            addButton({ r.x, cy, r.w, 38.0f }, fixLbl, UiActionId::None, false, { 0.36f, 0.78f, 1.0f, 1.0f }, 0.92f);
         }
     }
 
@@ -1391,14 +1402,15 @@ float4 PS_Text(PSIn i) : SV_TARGET {
         float tcx = r.x + tachR + 28.0f;
         float tcy = r.y + r.h * 0.54f;
 
+        double effRed = (snap.redlineRpm > 0.0) ? snap.redlineRpm : cfg.redlineRpm;
         // Progressive Shift Lights
         constexpr int NUM_LEDS = 10;
         float ledSpan = tachR * 1.45f;
         for (int i = 0; i < NUM_LEDS; ++i) {
             float lx = tcx - ledSpan * 0.5f + (i / static_cast<float>(NUM_LEDS - 1)) * ledSpan;
-            double thresh = cfg.redlineRpm * (0.74 + 0.024 * i);
+            double thresh = effRed * (0.74 + 0.024 * i);
             bool lit = snap.rpm >= thresh;
-            if (snap.rpm >= cfg.redlineRpm * 0.985 && std::sin(animTime * 28.0f) < 0.0f) lit = false;
+            if (snap.rpm >= effRed * 0.985 && std::sin(animTime * 28.0f) < 0.0f) lit = false;
             Color4 onC = (i < 4) ? Color4{ 0.18f, 0.94f, 0.36f, 1.0f } : (i < 7) ? Color4{ 0.98f, 0.78f, 0.10f, 1.0f }
                        : (i < 9) ? Color4{ 1.00f, 0.22f, 0.18f, 1.0f } : Color4{ 0.25f, 0.78f, 1.00f, 1.0f };
             addCircle(lx, r.y + 12.0f, 4.4f, lit ? onC : Color4{ 0.16f, 0.18f, 0.24f, 1.0f }, 12);
@@ -1413,15 +1425,15 @@ float4 PS_Text(PSIn i) : SV_TARGET {
             return startAng + static_cast<float>(std::clamp(rpm / cfg.tachMaxRpm, 0.0, 1.0)) * sweepAng;
         };
 
-        addRingArc(tcx, tcy, tachR - 14.0f, tachR - 7.0f, rpmToAng(0.0), rpmToAng(cfg.redlineRpm * 0.92), { 0.20f, 0.24f, 0.32f, 1.0f }, 36);
-        addRingArc(tcx, tcy, tachR - 15.0f, tachR - 7.0f, rpmToAng(cfg.redlineRpm * 0.92), rpmToAng(cfg.redlineRpm), accent, 12);
-        addRingArc(tcx, tcy, tachR - 16.0f, tachR - 6.0f, rpmToAng(cfg.redlineRpm), rpmToAng(cfg.tachMaxRpm), { 1.0f, 0.20f, 0.16f, 1.0f }, 14);
+        addRingArc(tcx, tcy, tachR - 14.0f, tachR - 7.0f, rpmToAng(0.0), rpmToAng(effRed * 0.92), { 0.20f, 0.24f, 0.32f, 1.0f }, 36);
+        addRingArc(tcx, tcy, tachR - 15.0f, tachR - 7.0f, rpmToAng(effRed * 0.92), rpmToAng(effRed), accent, 12);
+        addRingArc(tcx, tcy, tachR - 16.0f, tachR - 6.0f, rpmToAng(effRed), rpmToAng(cfg.tachMaxRpm), { 1.0f, 0.20f, 0.16f, 1.0f }, 14);
 
         int maxK = static_cast<int>(std::round(cfg.tachMaxRpm / 1000.0));
         for (int k = 0; k <= maxK; ++k) {
             float ang = rpmToAng(k * 1000.0);
             float ca = std::cos(ang), sa = std::sin(ang);
-            bool inRed = (k * 1000.0 >= cfg.redlineRpm);
+            bool inRed = (k * 1000.0 >= effRed);
             Color4 tc = inRed ? Color4{ 1.0f, 0.28f, 0.22f, 1.0f } : Color4{ 0.90f, 0.93f, 0.98f, 1.0f };
             addLine(tcx + ca * (tachR - 17.0f), tcy + sa * (tachR - 17.0f), tcx + ca * (tachR - 7.0f), tcy + sa * (tachR - 7.0f), 2.2f, tc);
             char num[4]; std::snprintf(num, sizeof(num), "%d", k);
@@ -1591,7 +1603,7 @@ float4 PS_Text(PSIn i) : SV_TARGET {
             addTextCentered(midX + midW * 0.5f, cy + 43.0f, stBuf, 0.84f, stCol);
         } else if (ctrl.simMode == SimMode::DynoHold) {
             std::snprintf(vStr, sizeof(vStr), "%.0f RPM", ctrl.dynoHoldRpm);
-            float t = static_cast<float>((ctrl.dynoHoldRpm - 1200.0) / std::max(cfg.redlineRpm - 1200.0, 1000.0));
+            float t = static_cast<float>((ctrl.dynoHoldRpm - 1200.0) / std::max(effRed - 1200.0, 1000.0));
             addSlider({ midX, cy, midW, 38.0f }, "HOLD ENGINE SPEED AT TARGET RPM", t, vStr, UiSliderId::DynoRpm, accent, 1.02f);
         } else {
             addRect(midX, cy, midW, 38.0f, { 0.055f, 0.066f, 0.090f, 1.0f });
@@ -1621,11 +1633,14 @@ float4 PS_Text(PSIn i) : SV_TARGET {
         } else if (cfg.hasTurbo) {
             addButton({ rx, ry, bw, bh }, ctrl.highBoostMode ? "BOOST: STAGE-2" : "BOOST: STOCK",
                       UiActionId::CycleExhaustOrBoost, ctrl.highBoostMode, { 1.0f, 0.34f, 0.16f, 1.0f }, 0.98f);
-        } else {
+        } else if (cfg.hasActiveExhaust) {
             const char* eLbl = (ctrl.exhMode == ExhaustValveMode::ForceOpen) ? "EXHAUST: LOUD"
                              : (ctrl.exhMode == ExhaustValveMode::ForceClose) ? "EXHAUST: QUIET" : "EXHAUST: AUTO";
             addButton({ rx, ry, bw, bh }, eLbl, UiActionId::CycleExhaustOrBoost,
                       ctrl.exhMode == ExhaustValveMode::ForceOpen, { 1.0f, 0.44f, 0.16f, 1.0f }, 0.98f);
+        } else {
+            const char* eLbl = (cfg.fixedExhaustValveOpen > 0.5f) ? "EXH: FIXED OPEN" : "EXH: OEM BAFFLED";
+            addButton({ rx, ry, bw, bh }, eLbl, UiActionId::None, false, { 0.36f, 0.78f, 1.0f, 1.0f }, 0.92f);
         }
         addButton({ rx + bw + 10, ry, bw, bh }, "RESET ENGINE", UiActionId::ResetEngine, false, accent, 0.98f);
 

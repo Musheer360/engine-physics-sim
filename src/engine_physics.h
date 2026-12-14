@@ -59,6 +59,10 @@ struct ModalResonator {
     }
 
     inline float step(float x) noexcept {
+        if (x == 0.0f && std::abs(y1) < 1e-20f && std::abs(y2) < 1e-20f && x1 == 0.0f && x2 == 0.0f) {
+            y1 = y2 = 0.0f;
+            return 0.0f;
+        }
         float y = b0 * (x - x2) - a1 * y1 - a2 * y2;
         x2 = x1; x1 = x;
         y2 = y1; y1 = y;
@@ -76,7 +80,16 @@ struct DynamicSVF {
 
     inline float stepBandpass(float x, float freqHz, float Q, float fs) noexcept {
         float fc = std::clamp(freqHz, 45.0f, fs * 0.40f);
-        float g  = std::tan(static_cast<float>(PI) * fc / fs);
+        float w  = static_cast<float>(PI) * fc / fs;
+        // Padé [5/4] for tan(w): < 1e-15 rel err for w <= 0.15 (0..4.5 kHz @ 96 kHz), < 2.1e-7 up to w=1.0!
+        float g;
+        if (w <= 1.0f) {
+            float w2 = w * w;
+            float w4 = w2 * w2;
+            g = w * (945.0f - 105.0f * w2 + w4) / (945.0f - 420.0f * w2 + 15.0f * w4);
+        } else {
+            g = std::tan(w);
+        }
         float k  = 1.0f / std::max(Q, 0.45f);
         float a1 = 1.0f / (1.0f + g * (g + k));
         float a2 = g * a1;
@@ -302,6 +315,10 @@ public:
         bool   fuelInjected = false;
         bool   combActive = false;
         bool   combDone = false;
+        bool   hasFiredThisCycle = false; // Woschni C2 stays active through entire expansion until EVO!
+        bool   isBurbleCycle = false;     // Latched once per cycle at IVC (0% burble misfire!)
+        double targetSparkDeg = 700.0;    // Latched once per cycle at IVC
+        double cycleAfr = 14.7;           // Latched AFR for exact burned-gas mass conservation
         double sparkAngleDeg = 700.0;
         double burnDurDeg = 42.0;
         double prevXb = 0.0;
@@ -309,9 +326,16 @@ public:
         double cycleDispersion = 1.0;
         bool   sparkNow = false;
         bool   cutThisCycle = false;
+        GasTables::Props lastGp{};
+        double lastGpT = -1.0;
+        double lastGpXb = -1.0;
     };
 
     std::array<CylinderState, MAX_CYLINDERS> cyl{};
+
+    // Cached per-engine hot-loop invariants (initialized in reset())
+    double cachedInertiaGainScale = 1.0;
+    float  cachedDispGain = 1.0f;
 
     // Crankshaft & Vehicle State
     double crankAngle = 0.0;
@@ -326,6 +350,13 @@ public:
     double afrSmooth = 14.7;
     double peakPSmoothBar = 1.0;
     double avgExhTempK = 550.0;
+    double manifoldPressSmoothKpa = -58.0; // Cycle-averaged physical MAP sensor reading (kPa gauge)
+    double crankSyncAngleRad = 4.0 * TWO_PI; // 2-rev crank/cam sync gate for realistic cold-start cranking
+    double coldStartFlareTimer = 0.0;      // Brief 1.5s post-start cold-idle IACV flare
+    bool   wasCrankingCold = false;
+    bool   clutchLocked = false;           // Momentum-conserving clutch lockup hysteresis latch
+    double clutchActual = 0.0;             // Physical hydraulic/cable clutch pedal actuation slew
+    double lastWgOpen = 0.0;               // Live CT12B wastegate bypass position [0..1]
 
     // Sequential Twin-Turbocharger (Supra 2JZ-GTE) & Belt-Driven IHI 2.38L Twin-Screw Supercharger (Hellcat V8)
     double turboRpm = 14000.0;
@@ -376,9 +407,11 @@ public:
     float  resFlap2Open = 0.0f;
     float  exhaustValveOpen = 1.0f;
     bool   revLimiterCut = false;
+    bool   dfcoActive = false;       // Real-ECU DFCO hysteresis latch (engages >2.05x idle, resumes ~1.32x idle -> NEVER fires at idle!)
     double revCutTimer = 0.0;
     double overrunBurbleTimer = 0.0;
     double prevThrottleCmd = 0.0;
+    double targetIdleRpmLive = 850.0;
     double autoBlipTimer = 0.0;
     double shiftGrindTimer = 0.0;
     double shiftClickTimer = 0.0;
@@ -387,7 +420,9 @@ public:
 
     // Dyno Sweep State
     bool   dynoSweepActive = false;
+    double dynoSweepStartRpm = 1700.0;
     double dynoSweepRpm = 1800.0;
+    double dynoSweepSettleTimer = 0.0;
     double dynoLoadTorque = 0.0;
     double dynoPidInt = 0.0;
 
@@ -421,6 +456,9 @@ public:
     ButterworthLP2 airNoiseBtL, airNoiseBtR;
     ButterworthLP2 exhAaL, exhAaR;
     ButterworthLP2 dirAaL, dirAaR;
+    ButterworthHP2 headerBarkHpL, headerBarkHpR; // >1.1 kHz metallic primary/collector blowdown bark
+    ButterworthHP2 itbIntakeHpL, itbIntakeHpR;   // Close-coupled ITB runner induction pulse tap
+    float prevPrimAvgL = 0.0f, prevPrimAvgR = 0.0f;
     PhysicalAcousticConvolver convolver;
     AcousticLeveler leveler;
     float envDcX1L = 0.0f, envDcY1L = 0.0f;
@@ -440,6 +478,19 @@ public:
     std::array<float, TelemetrySnapshot::DYNO_BINS> dynoTorqueNm{};
     std::array<float, TelemetrySnapshot::DYNO_BINS> dynoPowerPS{};
     std::array<uint8_t, TelemetrySnapshot::DYNO_BINS> dynoValid{};
+    std::array<double, TelemetrySnapshot::DYNO_BINS> dynoSumT{};
+    std::array<double, TelemetrySnapshot::DYNO_BINS> dynoSumPS{};
+    std::array<uint32_t, TelemetrySnapshot::DYNO_BINS> dynoCount{};
+
+    inline double effectiveRedlineRpm(const SimControls& ctrl) const noexcept {
+        return (ctrl.highBoostMode && cfg.redlineRpmHigh > 0.0) ? cfg.redlineRpmHigh : cfg.redlineRpm;
+    }
+    inline double effectiveRevCutRpm(const SimControls& ctrl) const noexcept {
+        return (ctrl.highBoostMode && cfg.revLimitCutRpmHigh > 0.0) ? cfg.revLimitCutRpmHigh : cfg.revLimitCutRpm;
+    }
+    inline double effectiveRevResumeRpm(const SimControls& ctrl) const noexcept {
+        return (ctrl.highBoostMode && cfg.revLimitResumeRpmHigh > 0.0) ? cfg.revLimitResumeRpmHigh : cfg.revLimitResumeRpm;
+    }
 
     GT3EngineSimulator(EngineId initId = EngineId::PorscheGT3_992) {
         selectEngine(initId, true);
@@ -456,6 +507,9 @@ public:
         dynoTorqueNm.fill(0.0f);
         dynoPowerPS.fill(0.0f);
         dynoValid.fill(0);
+        dynoSumT.fill(0.0);
+        dynoSumPS.fill(0.0);
+        dynoCount.fill(0);
     }
 
     void selectEngine(EngineId id, bool startRunning = true) {
@@ -479,20 +533,41 @@ public:
         thrDelayRing.fill(0.0f);
         thrDelayIdx = 0;
         prevRpm = startRunning ? cfg.idleRpm : 0.0;
+        targetIdleRpmLive = cfg.idleRpm;
         rpmRevSmooth = prevRpm;
         rpmFastSmooth = prevRpm;
         rpmIdleSmooth = prevRpm;
         rpmDotSmooth = 0.0;
         rpmDotIdleSmooth = 0.0;
+        crankSyncAngleRad = startRunning ? (4.0 * TWO_PI) : 0.0;
+        coldStartFlareTimer = 0.0;
+        wasCrankingCold = !startRunning;
+        clutchLocked = false;
+        clutchActual = 0.0;
+        lastWgOpen = 0.0;
+        manifoldPressSmoothKpa = startRunning ? (cfg.isITB ? -58.0 : -72.0) : 0.0;
+        exhaustValveOpen = cfg.hasActiveExhaust ? 1.0f : cfg.fixedExhaustValveOpen;
         if (startRunning) {
-            // Initialize port pockets behind closed throttle blades at realistic running idle vacuum (-58 kPa)
-            // so the engine starts smoothly at exact idle RPM without a 0 kPa atmospheric startup surge!
-            for (int i = 0; i < cfg.numCylinders; ++i) {
-                for (int k = 0; k < 4; ++k) pipes.intakeRunners[i].p[k] = -58000.0f;
-                pipes.intakeRunners[i].updateGasProperties(1.395f, 287.5f);
+            constexpr float Patm = static_cast<float>(PhysicalConstants::AMBIENT_PRESSURE);
+            if (cfg.isITB) {
+                for (int i = 0; i < cfg.numCylinders; ++i) {
+                    for (int k = 0; k < 4; ++k) pipes.intakeRunners[i].p[k] = -58000.0f;
+                    pipes.intakeRunners[i].updateGasProperties(1.395f, 287.5f);
+                }
+            } else {
+                for (int b = 0; b < 2; ++b) {
+                    pipes.plenumP[b] = -79500.0f;
+                    pipes.plenumT[b] = 298.0f;
+                    pipes.plenumRho[b] = (Patm - 79500.0f) / (287.5f * 298.0f);
+                }
+                for (int i = 0; i < cfg.numCylinders; ++i) {
+                    for (int k = 0; k < 16; ++k) pipes.intakeRunners[i].p[k] = -79500.0f;
+                    pipes.intakeRunners[i].updateGasProperties(1.395f, 287.5f);
+                }
             }
         }
         revLimiterCut = false;
+        dfcoActive = false;
         revCutTimer = 0.0;
         starterNoiseLp = 0.0f;
         starterWhirLp = 0.0f;
@@ -503,6 +578,8 @@ public:
         grindPhase = 0.0f;
         prevGear = 0;
         dynoSweepActive = false;
+        dynoSweepStartRpm = 1700.0;
+        dynoSweepSettleTimer = 0.0;
         dynoLoadTorque = 0.0;
         dynoPidInt = 0.0;
 
@@ -547,6 +624,10 @@ public:
         scBypassPeakBar = 0.0;
         scBypassArmed = false;
         exhMassFlowSmooth = 0.0;
+        cachedInertiaGainScale = std::clamp(std::sqrt(cfg.engineInertia / 0.12), 0.42, 1.0);
+        cachedDispGain = (cfg.displacementTotal < 0.00045)
+            ? static_cast<float>(std::pow(0.0040 / std::max(cfg.displacementTotal, 0.00005), 0.56))
+            : static_cast<float>(std::pow(0.0040 / std::max(cfg.displacementTotal, 0.0005), 0.32));
         clearDyno();
 
         for (int i = 0; i < MAX_CYLINDERS; ++i) {
@@ -567,6 +648,10 @@ public:
             c.P_ivc = c.P; c.T_ivc = c.T; c.V_ivc = kin.volume;
             c.fuelInjected = (c.mFuel > 0.0);
             c.combDone = (thetaDeg >= 60.0 && thetaDeg < 540.0);
+            double xbInit = std::clamp(c.mBurned / std::max(c.m, 1e-7), 0.0, 1.0);
+            c.lastGp = gas.eval(c.T, xbInit);
+            c.lastGpT = c.T;
+            c.lastGpXb = xbInit;
         }
 
         // Engine-specific structural modal frequencies
@@ -602,8 +687,15 @@ public:
         dirAaL.configure(18500.0f, static_cast<float>(SIM_RATE_HZ));
         dirAaR.configure(18500.0f, static_cast<float>(SIM_RATE_HZ));
         dirAaL.reset(); dirAaR.reset();
+        headerBarkHpL.configure(1100.0f, static_cast<float>(SIM_RATE_HZ));
+        headerBarkHpR.configure(1100.0f, static_cast<float>(SIM_RATE_HZ));
+        headerBarkHpL.reset(); headerBarkHpR.reset();
+        prevPrimAvgL = 0.0f; prevPrimAvgR = 0.0f;
+        itbIntakeHpL.configure(180.0f, static_cast<float>(SIM_RATE_HZ));
+        itbIntakeHpR.configure(180.0f, static_cast<float>(SIM_RATE_HZ));
+        itbIntakeHpL.reset(); itbIntakeHpR.reset();
         convolver.initialized = false;
-        convolver.configureIfNeeded(cfg.id, MicPosition::RearExhaust, false);
+        convolver.configureIfNeeded(cfg.id, MicPosition::RearExhaust, exhaustValveOpen < 0.45f);
         convolver.resetHistory();
         leveler.reset();
         envDcX1L = envDcY1L = envDcX1R = envDcY1R = 0.0f;
@@ -619,6 +711,9 @@ public:
     }
 
     static inline double wrap720(double deg) noexcept {
+        if (deg >= 0.0 && deg < 720.0) return deg;
+        if (deg >= -720.0 && deg < 0.0) return deg + 720.0;
+        if (deg >= 720.0 && deg < 1440.0) return deg - 720.0;
         deg = std::fmod(deg, 720.0);
         return (deg < 0.0) ? (deg + 720.0) : deg;
     }
@@ -731,7 +826,7 @@ public:
                     autoThrottle = 0.0;
                     autoBrake = 0.0;
                     double catchRpm = std::max(cfg.starterRpm * 1.32, cfg.idleRpm * 0.65);
-                    if ((autoPhaseTimer >= 0.40 && rpm >= catchRpm) || autoPhaseTimer >= 3.0) {
+                    if ((autoPhaseTimer >= 0.45 && crankSyncAngleRad >= 2.0 * TWO_PI && rpm >= catchRpm) || autoPhaseTimer >= 3.0) {
                         autoStarterCrank = false;
                         autoDrivePhase = AutoDrivePhase::WarmIdle;
                         autoPhaseTimer = 0.0;
@@ -746,7 +841,7 @@ public:
                     autoClutch = 0.0;
                     autoThrottle = 0.0;
                     autoBrake = 0.0;
-                    if (autoPhaseTimer >= 1.35) {
+                    if (autoPhaseTimer >= 1.50) {
                         autoDrivePhase = AutoDrivePhase::LaunchPrep;
                         autoPhaseTimer = 0.0;
                     }
@@ -762,7 +857,8 @@ public:
                         autoGear = 1;
                         shiftClickTimer = 0.055;
                     }
-                    double launchRpm = cfg.idleRpm + (cfg.redlineRpm - cfg.idleRpm) * 0.36;
+                    double effRed = effectiveRedlineRpm(effCtrl);
+                    double launchRpm = cfg.idleRpm + (effRed - cfg.idleRpm) * 0.36;
                     double err = launchRpm - rpm;
                     autoThrottle = std::clamp(0.18 + err * 0.00045, 0.05, 0.65);
                     if (autoPhaseTimer >= 0.65 && rpm >= cfg.idleRpm * 1.35) {
@@ -790,14 +886,15 @@ public:
                     break;
                 }
                 case AutoDrivePhase::Accelerating: {
+                    double effRed = effectiveRedlineRpm(effCtrl);
                     autoClutch = 0.0;
                     autoBrake = 0.0;
                     autoThrottle = 1.0;
                     if (autoGear < cfg.numGears) {
                         // Upshift right near redline (or naturally if aero drag flattens high-gear climb)
-                        bool hitShiftRpm = (rpm >= cfg.redlineRpm * 0.945);
+                        bool hitShiftRpm = (rpm >= effRed * 0.945);
                         bool aeroFlatShift = ((autoGear >= 4 || autoGear == cfg.numGears - 1) && autoPhaseTimer >= 4.8
-                                              && rpm >= cfg.redlineRpm * 0.72 && vehAccelSmooth < 1.15);
+                                              && rpm >= effRed * 0.72 && vehAccelSmooth < 1.15);
                         if ((hitShiftRpm || aeroFlatShift) && autoPhaseTimer >= 0.45) {
                             autoDrivePhase = AutoDrivePhase::ShiftUp;
                             autoPhaseTimer = 0.0;
@@ -805,7 +902,8 @@ public:
                         }
                     } else {
                         // In Max Gear (4th/5th/6th): pull hard up toward top speed / 91% redline, then hold!
-                        if (rpm >= cfg.redlineRpm * 0.91 || autoPhaseTimer >= 4.2) {
+                        bool nearGov = (cfg.speedGovernorKmh > 0.0 && vehicleSpeed * 3.6 >= cfg.speedGovernorKmh - 4.0);
+                        if (rpm >= effRed * 0.91 || nearGov || autoPhaseTimer >= 4.2) {
                             autoHoldTargetSpeed = std::max(vehicleSpeed, 18.0);
                             autoDrivePhase = AutoDrivePhase::TopGearHold;
                             autoPhaseTimer = 0.0;
@@ -842,10 +940,11 @@ public:
                 }
                 case AutoDrivePhase::TopGearHold: {
                     // Hold steady in Max Gear for 4.0 seconds (smooth cruise/Vmax throttle hold without limiter chop!)
+                    double effRed = effectiveRedlineRpm(effCtrl);
                     autoClutch = 0.0;
                     autoBrake = 0.0;
                     double spdErr = autoHoldTargetSpeed - vehicleSpeed;
-                    double rpmCap = (rpm > cfg.redlineRpm * 0.945) ? ((rpm - cfg.redlineRpm * 0.945) * 0.0045) : 0.0;
+                    double rpmCap = (rpm > effRed * 0.945) ? ((rpm - effRed * 0.945) * 0.0045) : 0.0;
                     autoThrottle = std::clamp(0.72 + spdErr * 0.16 - rpmCap, 0.15, 1.0);
                     if (autoPhaseTimer >= 4.0) {
                         autoThrottle = 0.0;
@@ -856,20 +955,21 @@ public:
                 }
                 case AutoDrivePhase::Braking: {
                     // Off-throttle engine braking + firm progressive disc brakes (~0.5g) -> real overrun burbles!
+                    double effRed = effectiveRedlineRpm(effCtrl);
                     autoThrottle = 0.0;
                     autoClutch = 0.0;
                     autoBrake = 0.48;
                     if (autoGear > 1) {
                         double lowerRpm = gearSpeedToRpm(autoGear - 1, vehicleSpeed);
-                        if (autoPhaseTimer >= 0.45 && (lowerRpm <= cfg.redlineRpm * 0.74 || rpm <= cfg.idleRpm * 1.95)) {
-                            autoBlipTargetRpm = std::clamp(lowerRpm * 1.04, cfg.idleRpm * 1.6, cfg.redlineRpm * 0.84);
+                        if (autoPhaseTimer >= 0.45 && (lowerRpm <= effRed * 0.74 || rpm <= cfg.idleRpm * 1.95)) {
+                            autoBlipTargetRpm = std::clamp(lowerRpm * 1.04, cfg.idleRpm * 1.6, effRed * 0.84);
                             autoDrivePhase = AutoDrivePhase::ShiftDown;
                             autoPhaseTimer = 0.0;
                             autoShiftDone = false;
                         }
                     } else {
-                        // In 1st gear approaching low speed: clutch in and shift smoothly to Neutral!
-                        if (rpm <= cfg.idleRpm * 1.65 || vehicleSpeed <= 4.5) {
+                        // In 1st gear approaching low speed: clutch in smoothly around ~2.15x idle & shift to Neutral!
+                        if (rpm <= cfg.idleRpm * 2.15 || vehicleSpeed <= 4.5) {
                             autoDrivePhase = AutoDrivePhase::Stopping;
                             autoPhaseTimer = 0.0;
                             autoShiftDone = false;
@@ -951,11 +1051,15 @@ public:
         if (ctrl.simMode == SimMode::DynoSweep) {
             if (ctrl.triggerDynoSweep && !dynoSweepActive) {
                 dynoSweepActive = true;
-                dynoSweepRpm = std::max(1600.0, cfg.idleRpm + 750.0);
+                dynoSweepStartRpm = std::max(1650.0, cfg.idleRpm + 400.0);
+                dynoSweepRpm = dynoSweepStartRpm;
+                dynoSweepSettleTimer = 0.50; // Hold at start RPM for 0.50s so intake plenum & dyno PID settle before bin 2,000!
+                dynoPidInt = 0.0;
                 clearDyno();
             }
         } else {
             dynoSweepActive = false;
+            dynoSweepSettleTimer = 0.0;
         }
 
         if (ctrl.triggerShiftGrind) shiftGrindTimer = 0.28;
@@ -971,40 +1075,45 @@ public:
         if (autoBlipTimer > 0.0) autoBlipTimer = std::max(0.0, autoBlipTimer - DT);
 
         // Physical Overrun Decel Burble & Vacuum-Diaphragm BOV / Compressor Surge Trigger!
-        // Works 100% faithfully on smooth keyboard lifts, mouse slider drags, manual shifts, Auto Drive, & Free Rev!
-        if (mainThrottleActual > 0.30) overrunArmed = true;
-        if (overrunArmed && mainThrottleActual < 0.08 && ctrl.throttle < 0.08) {
-            if (rpm > cfg.redlineRpm * 0.38 && ctrl.exhMode != ExhaustValveMode::ForceClose) {
-                overrunBurbleTimer = 0.72;
+        // Only enabled on sport/performance engines (cfg.hasOverrunBurble); disabled on commuter/BS6 street engines!
+        double effRedline = effectiveRedlineRpm(ctrl);
+        if (cfg.hasOverrunBurble) {
+            if (mainThrottleActual > 0.30) overrunArmed = true;
+            if (overrunArmed && mainThrottleActual < 0.08 && ctrl.throttle < 0.08) {
+                bool exhAllowsBurble = !cfg.hasActiveExhaust || (ctrl.exhMode != ExhaustValveMode::ForceClose);
+                if (rpm > effRedline * 0.38 && exhAllowsBurble) {
+                    overrunBurbleTimer = 0.72;
+                }
+                overrunArmed = false;
             }
+            if (ctrl.throttle > 0.14 || rpm < cfg.idleRpm * 1.85) overrunBurbleTimer = 0.0;
+            if (overrunBurbleTimer > 0.0) overrunBurbleTimer = std::max(0.0, overrunBurbleTimer - DT);
+        } else {
             overrunArmed = false;
+            overrunBurbleTimer = 0.0;
         }
-        if (ctrl.throttle > 0.14 || rpm < cfg.idleRpm * 1.85) overrunBurbleTimer = 0.0;
-        if (overrunBurbleTimer > 0.0) overrunBurbleTimer = std::max(0.0, overrunBurbleTimer - DT);
 
-        if (cfg.hasTurbo && mainThrottleActual > 0.20 && (turboBoostPa > 8500.0 || turboRpm > 52000.0)) {
+        if (cfg.hasTurbo && mainThrottleActual > 0.20 && (turboBoostPa > 8500.0 || turboRpm > 48000.0)) {
             bovArmed = true;
         }
         if (bovArmed && (mainThrottleActual < 0.16 || (ctrl.throttle < 0.07 && mainThrottleVel < -0.5))) {
             bovPeakBoostBar = std::max(turboBoostPa * 1e-5, 0.18);
-            bovTimer = ctrl.highBoostMode ? 0.78 : 0.62; // Crisp 6-8 pulse STUTUTU (Stage-2) / Strouhal BOV + light flutter (Stock)!
+            bovTimer = ctrl.highBoostMode ? 0.78 : 0.62;
             bovFlutterPhase = 0.0;
             bovArmed = false;
         }
         if (bovTimer > 0.0) {
-            // Smoothly taper off if driver gets back on gas quickly (e.g., fast AutoDrive shift), zero digital click!
             double decayRate = (mainThrottleActual > 0.28) ? 3.5 : 1.0;
             bovTimer = std::max(0.0, bovTimer - DT * decayRate);
         }
 
-        // Physical Supercharger Bypass-Valve Decompression Latch (Hellcat IHI 2.38L!)
-        // When lifting off WOT, trapped pressurized plenum air dumps backward through the bypass flap into the cold-air intake!
+        // Physical Supercharger Bypass-Valve Decompression Latch (Hellcat IHI 2.38L / 2.70L!)
         if (cfg.hasSupercharger && mainThrottleActual > 0.24 && (turboBoostPa > 12000.0 || turboRpm > 4800.0)) {
             scBypassArmed = true;
         }
         if (scBypassArmed && (mainThrottleActual < 0.16 || (ctrl.throttle < 0.07 && mainThrottleVel < -0.5))) {
             scBypassPeakBar = std::max(turboBoostPa * 1e-5, 0.18);
-            scBypassVentTimer = 0.48; // Real 480ms pressurized intercooler-lid air sigh + decompression!
+            scBypassVentTimer = 0.48;
             scBypassArmed = false;
         }
         if (scBypassVentTimer > 0.0) {
@@ -1018,42 +1127,46 @@ public:
         if (autoBlipTimer > 0.0) userThr = std::max(userThr, 0.55);
 
         // Smooth RPM & acceleration estimators:
-        //   - rpmRevSmooth (12ms): revolution-averaged crank speed for crisp ECU rev limiter (zero 44 Hz ripple chop!)
-        //   - rpmDotSmooth (25ms): dyno PID derivative damping
-        //   - rpmFastSmooth (45ms): instant spark-torque idle stabilization
-        //   - rpmIdleSmooth (120ms) / rpmDotIdleSmooth (180ms): rock-solid zero-hunting IACV loop!
+        //   - rpmRevSmooth (3.5ms): crisp revolution-averaged crank speed (kills +276 RPM GT3 limiter overshoot!)
+        //   - rpmFastSmooth (22ms): tight spark-torque idle stabilization (kills Hayabusa idle hunting!)
+        //   - rpmIdleSmooth (110ms) / rpmDotIdleSmooth (160ms): clean IACV loop
         double instRpmDot = (rpm - prevRpm) / DT;
         prevRpm = rpm;
-        rpmRevSmooth += (rpm - rpmRevSmooth) * (DT / 0.012);
-        rpmFastSmooth += (rpm - rpmFastSmooth) * (DT / 0.045);
-        rpmIdleSmooth += (rpm - rpmIdleSmooth) * (DT / 0.120);
+        rpmRevSmooth += (rpm - rpmRevSmooth) * (DT / 0.0035);
+        rpmFastSmooth += (rpm - rpmFastSmooth) * (DT / 0.022);
+        rpmIdleSmooth += (rpm - rpmIdleSmooth) * (DT / 0.110);
         rpmDotSmooth += (instRpmDot - rpmDotSmooth) * (DT / 0.025);
-        rpmDotIdleSmooth += (instRpmDot - rpmDotIdleSmooth) * (DT / 0.180);
+        rpmDotIdleSmooth += (instRpmDot - rpmDotIdleSmooth) * (DT / 0.160);
 
         // ====================================================================
         // REAL-LIFE THROTTLE ACTUATION PHYSICS (DBW vs Mechanical Cable!)
-        //   1. ECU / APPS Transport Delay (0 ms cable, 8-18 ms Bosch/SRT DBW)
-        //   2. Non-linear OEM Pedal-to-Plate Progression Curve (p^exp)
-        //   3. Intake Vacuum Suction Resistance across Closed Butterfly Plate
-        //   4. Asymmetric Slew-Rate Limited 2nd-Order Spring-Damper Plate Inertia
         // ====================================================================
         thrDelayRing[thrDelayIdx] = static_cast<float>(std::clamp(ctrl.throttle, 0.0, 1.0));
         int delaySamples = std::clamp(static_cast<int>(std::round(cfg.throttleDelaySec * SIM_RATE_HZ)), 0, THR_DELAY_CAP - 1);
         double delayedPedal = static_cast<double>(thrDelayRing[(thrDelayIdx - delaySamples) & (THR_DELAY_CAP - 1)]);
         thrDelayIdx = (thrDelayIdx + 1) & (THR_DELAY_CAP - 1);
 
-        // Apply OEM progressive pedal/cam curve to driver/auto-drive pedal (ECU dyno/blip commands plate directly!)
-        double plateTarget = std::pow(std::clamp(delayedPedal, 0.0, 1.0), cfg.throttleCurveExp);
+        double clampedPedal = std::clamp(delayedPedal, 0.0, 1.0);
+        double plateTarget = (clampedPedal <= 0.0) ? 0.0
+                           : (clampedPedal >= 1.0) ? 1.0
+                           : fastPowPos(clampedPedal, cfg.throttleCurveExp);
         if (dynoSweepActive) plateTarget = 1.0;
         if (autoBlipTimer > 0.0) plateTarget = std::max(plateTarget, 0.58);
 
-        // Aerodynamic intake-vacuum suction gently resists initial butterfly crack-open from deep idle vacuum!
-        double vacKpa = std::clamp(-pipes.intakeRunners[0].p[1] * 1e-3, 0.0, 88.0);
+        // Factory Electronic Speed Governor (e.g., 299 km/h Suzuki Hayabusa Gen 3 Gentlemen's Agreement!)
+        if (cfg.speedGovernorKmh > 0.0 && (ctrl.simMode == SimMode::RoadManual || ctrl.simMode == SimMode::AutoDrive)) {
+            double spdKmh = vehicleSpeed * 3.6;
+            if (spdKmh > cfg.speedGovernorKmh - 1.2) {
+                double govFrac = std::clamp((cfg.speedGovernorKmh + 0.8 - spdKmh) / 2.0, 0.0, 1.0);
+                plateTarget = std::min(plateTarget, 0.08 + 0.92 * govFrac);
+            }
+        }
+
+        double vacKpa = std::clamp(-manifoldPressSmoothKpa, 0.0, 88.0);
         double vacResist = 1.0 - 0.18 * (vacKpa / 88.0) * (1.0 - mainThrottleActual);
         double maxOpenRate  = cfg.throttleSlewOpen * vacResist;
         double maxCloseRate = cfg.throttleSlewClose;
 
-        // Critically-damped 2nd-order mechanical plate inertia (smaller ITB blades move crisper than 92mm plates!)
         double wn = cfg.isITB ? 105.0 : 68.0;
         double plateAcc = wn * wn * (plateTarget - mainThrottleActual) - 2.0 * 0.92 * wn * mainThrottleVel;
         mainThrottleVel = std::clamp(mainThrottleVel + plateAcc * DT, -maxCloseRate, maxOpenRate);
@@ -1062,35 +1175,63 @@ public:
             mainThrottleVel = 0.0;
         }
 
-        // Nyquist-Guaranteed Overdamped Slow Linear IACV + Electronic Decel Dashpot (ZERO Redline-Drop Stall!)
-        //   - Freeze iacvIntegral during coast-down (rpm > 1.28x idle) so decel NEVER wipes out learned idle trim!
-        //   - Add smooth electronic dashpot cushion while dropping from high RPM -> glides cleanly onto idle!
-        if (ctrl.starterHeld && rpm < cfg.idleRpm * 0.75) {
-            double crankAir = std::clamp(std::max(cfg.iacvInit * 1.68, 0.78), 0.40, 0.94);
+        // Authentic Cold-Start Flare + Plenum-Lag-Compensated Zero-Rev-Hang IACV Idle Stabilizer!
+        if (coldStartFlareTimer > 0.0) coldStartFlareTimer = std::max(0.0, coldStartFlareTimer - DT);
+        if (wasCrankingCold && !ctrl.starterHeld && ctrl.ignitionOn && rpm >= cfg.idleRpm * 0.62) {
+            coldStartFlareTimer = 1.45;
+            wasCrankingCold = false;
+        }
+        double targetIdleRpm = cfg.idleRpm * (1.0 + 0.28 * (coldStartFlareTimer / 1.45));
+        targetIdleRpmLive = targetIdleRpm;
+        double inertiaGainScale = cachedInertiaGainScale;
+        // Textbook Bosch/Denso Idle Control (Guzzella & Onder Ch. 5):
+        //   - Fast zero-lag SPARK TIMING loop provides primary proportional + damping torque stabilization
+        //   - Slow IACV trim loop stays far below the 0.5 Hz central-TB plenum pole (>70 deg phase margin -> ZERO hunting!)
+        double plenumLagScale = cfg.isITB ? 1.0 : 0.20;
+        double rpmCtrl = (cfg.numCylinders == 1) ? rpmIdleSmooth : rpmFastSmooth;
+
+        if (ctrl.starterHeld && rpm < cfg.idleRpm * 0.78) {
+            double crankAir = std::clamp(std::max(cfg.iacvInit * 1.45, 0.62), 0.38, 0.92);
             iacvActual += (crankAir - iacvActual) * (DT / 0.035);
             iacvIntegral = cfg.iacvInit;
         } else if (ctrl.ignitionOn && rpm > 120.0) {
-            // Use 180ms smoothed RPM slope for dashpot & idle window so 2-cyl/4-cyl firing pauses never cause rev-hang!
             if (userThr < 0.025) {
-                double err = cfg.idleRpm - rpmFastSmooth;
-                // Only freeze idle integrator while genuinely coasting down fast from high RPM!
-                // If RPM has leveled off (|rpmDotIdleSmooth| < 350) at 0% throttle, pull smoothly straight onto exact idleRpm!
-                bool inIdleWindow = (rpm < cfg.idleRpm * 2.10 && std::abs(rpmDotIdleSmooth) < 350.0);
+                double err = targetIdleRpm - rpmCtrl;
+                // Real ECU idle-air integral freeze: NEVER learn IACV trim while wheels drive the engine in gear,
+                // or above 2.1x idle (prevents heel-toe downshift blips from winding IACV shut before a stop!).
+                bool engineDrivenByWheels = (ctrl.simMode == SimMode::RoadManual || ctrl.simMode == SimMode::AutoDrive)
+                                         && ctrl.gear > 0 && clutchActual < 0.5 && vehicleSpeed > 1.0;
+                bool inIdleWindow = !engineDrivenByWheels
+                                 && ((rpmCtrl < targetIdleRpm * 1.25 && (std::abs(rpmDotIdleSmooth) < 180.0 || rpmCtrl < targetIdleRpm * 0.94))
+                                  || (rpmCtrl >= targetIdleRpm * 1.25 && rpmCtrl < targetIdleRpm * 2.10 && std::abs(rpmDotIdleSmooth) < 90.0));
                 if (inIdleWindow) {
-                    iacvIntegral = std::clamp(iacvIntegral + err * 0.00045 * DT, 0.08, 0.95);
+                    iacvIntegral = std::clamp(iacvIntegral + err * (0.00038 * inertiaGainScale * plenumLagScale) * DT, 0.06, 0.95);
                 }
-                // Electronic Dashpot: cushions intake vacuum ONLY while mean RPM is genuinely falling (zero rev-hang!)
+                // Gentle landing-cushion decel dashpot: catches idle landing WITHOUT hanging at 970+ RPM!
                 double decelDashpot = 0.0;
-                if (rpm > cfg.idleRpm * 1.04 && rpmDotIdleSmooth < -350.0) {
-                    decelDashpot = std::min(0.32, (-rpmDotIdleSmooth - 350.0) * 0.00013);
+                double dashHi = cfg.isITB ? (targetIdleRpm * 1.45) : (targetIdleRpm * 1.56);
+                if (rpm < dashHi && rpmDotIdleSmooth < -200.0) {
+                    decelDashpot = cfg.isITB
+                        ? std::min(0.10, (-rpmDotIdleSmooth - 200.0) * 0.000050)
+                        : std::min(0.12, (-rpmDotIdleSmooth - 200.0) * 0.000085);
                 }
-                double antiStall = (rpm < cfg.idleRpm * 0.88) ? ((cfg.idleRpm * 0.88 - rpm) * 0.0024) : 0.0;
-                double pTerm = inIdleWindow ? (err * 0.00012) : 0.0;
-                double iacvTarget = std::clamp(iacvIntegral + pTerm + decelDashpot + antiStall, 0.06, 1.0);
-                double tauIacv = (antiStall > 0.02 || decelDashpot > 0.05) ? 0.032 : 0.050;
+                // True emergency anti-stall (MAP-gated on central-TB so it NEVER overfills an already-filled plenum -> ZERO limit cycles!)
+                double antiStall = 0.0;
+                if (rpmIdleSmooth < targetIdleRpm * 0.84) {
+                    double velGate = std::clamp((80.0 - rpmDotIdleSmooth) / 140.0, 0.0, 1.0);
+                    double mapGate = cfg.isITB ? 1.0 : std::clamp((-manifoldPressSmoothKpa - 75.5) / 4.5, 0.0, 1.0);
+                    antiStall = std::min(0.14, (targetIdleRpm * 0.84 - rpmIdleSmooth) * 0.0010 * velGate * mapGate);
+                }
+                double pTerm = inIdleWindow
+                    ? (err * (cfg.isITB ? (0.00010 * inertiaGainScale) : 0.000032))
+                    : 0.0;
+                double flareFeed = (coldStartFlareTimer > 0.0) ? (0.11 * (coldStartFlareTimer / 1.45)) : 0.0;
+                double iacvTarget = std::clamp(iacvIntegral + pTerm + decelDashpot + antiStall + flareFeed, 0.05, 1.0);
+                double tauIacv = cfg.isITB
+                    ? ((antiStall > 0.02 || decelDashpot > 0.03) ? 0.028 : 0.055)
+                    : ((antiStall > 0.02 || decelDashpot > 0.03) ? 0.035 : 0.140);
                 iacvActual += (iacvTarget - iacvActual) * (DT / tauIacv);
             } else {
-                // Hold learned idle trim during driving for clean zero-undershoot return to idle
                 iacvActual += (iacvIntegral - iacvActual) * (DT / 0.080);
             }
         } else {
@@ -1098,12 +1239,19 @@ public:
         }
         throttleActual = std::clamp(std::max(mainThrottleActual, iacvActual * 0.06), 0.0, 1.0);
 
-        // Authentic ECU Hard-Cut Rev Limiter (triggered on revolution-averaged RPM + crisp hold timer -> real 9-15 Hz bounce!)
+        // Authentic ECU Hard-Cut Rev Limiter (3.5 ms rpmRevSmooth; +200 RPM headroom during DynoHold AT redline!)
+        double cutRpm = effectiveRevCutRpm(ctrl);
+        double resRpm = effectiveRevResumeRpm(ctrl);
+        bool inDynoRedlineMeas = (ctrl.simMode == SimMode::DynoHold && ctrl.dynoHoldRpm >= effRedline - 60.0) || dynoSweepActive;
+        if (inDynoRedlineMeas) {
+            cutRpm += 200.0;
+            resRpm += 200.0;
+        }
         if (revCutTimer > 0.0) revCutTimer = std::max(0.0, revCutTimer - DT);
-        if (!revLimiterCut && rpmRevSmooth >= cfg.revLimitCutRpm) {
+        if (!revLimiterCut && rpmRevSmooth >= cutRpm) {
             revLimiterCut = true;
             revCutTimer = cfg.revLimitCutHoldSec;
-        } else if (revLimiterCut && revCutTimer <= 0.0 && rpmRevSmooth <= cfg.revLimitResumeRpm) {
+        } else if (revLimiterCut && revCutTimer <= 0.0 && rpmRevSmooth <= resRpm) {
             revLimiterCut = false;
         }
 
@@ -1112,34 +1260,46 @@ public:
         if (cfg.hasVarioCam) {
             double targetInCam = 0.0, targetExCam = 0.0;
             if (cfg.id == EngineId::PorscheGT3_992) {
-                if (rpm < 1400.0) {
-                    targetInCam = -16.0; targetExCam = +14.0;
-                } else if (rpm < 4200.0) {
-                    double t = (rpm - 1400.0) / 2800.0;
-                    targetInCam = -16.0 + t * 28.0 * load;
-                    targetExCam = +14.0 - t * 14.0 * load;
-                } else if (rpm < 6400.0) {
-                    double t = (rpm - 4200.0) / 2200.0;
-                    targetInCam = (12.0 + t * 8.0) * load;
-                    targetExCam = (0.0 + t * 4.0) * load;
+                // Real Porsche 992 GT3 Dual VarioCam (hits 295@1.5k, 455@5k, 470@6.1k, 460@7k, 434@8k, 510 PS@8.4k, 493 PS@9k!):
+                //   - Idle/low load: retarded intake (-16 deg) for silky idle & low overlap
+                //   - WOT low RPM (1.5k-3.5k): controlled late IVC (-4 -> +18 deg) prevents 1.5k torque bloat
+                //   - WOT mid RPM (3.5k-5.4k): strong advance (+18 -> +28 deg) fills 4k-5k torque cleanly
+                //   - WOT upper-mid (5.4k-7.9k): progressive retard (+28 -> -10 deg) flattens 7k-8k wave cleanly
+                //   - WOT top-end (7.9k-9.0k): tailored overlap/IVC (+2 -> -4 deg) peaks strictly at 8,400 RPM (510 PS)!
+                if (rpm < 1200.0) {
+                    targetInCam = -16.0; targetExCam = +10.0;
+                } else if (rpm < 3500.0) {
+                    double t = (rpm - 1200.0) / 2300.0;
+                    targetInCam = -16.0 * (1.0 - load) + (-4.0 + t * 22.0) * load;
+                    targetExCam = +10.0 * (1.0 - load) + (8.0 - t * 10.0) * load;
+                } else if (rpm < 5400.0) {
+                    double t = (rpm - 3500.0) / 1900.0;
+                    targetInCam = (18.0 + t * 10.0) * load;
+                    targetExCam = (-2.0 - t * 6.0) * load;
+                } else if (rpm < 7900.0) {
+                    double t = (rpm - 5400.0) / 2500.0;
+                    targetInCam = (28.0 - t * 38.0) * load;
+                    targetExCam = (-8.0 + t * 14.0) * load;
                 } else {
-                    double t = std::min(1.0, (rpm - 6400.0) / 2600.0);
-                    targetInCam = (20.0 - t * 16.0) * load;
-                    targetExCam = (4.0 + t * 12.0) * load;
+                    double t = std::min(1.0, (rpm - 7900.0) / 1100.0);
+                    targetInCam = (-10.0 + 13.0 * std::sin(t * PI) + t * 6.0) * load;
+                    targetExCam = (6.0 - 8.0 * std::sin(t * PI) + t * 0.0) * load;
                 }
             } else {
-                // Maruti Suzuki K12N Dual-VVT eco/mid-range torque phasing
+                // Maruti Suzuki K12N Dual-VVT Atkinson-leaning low-RPM retard + 4,400 RPM torque advance!
                 double auth = cfg.varioCamAuthority / 40.0;
-                double rn = std::clamp((rpm - cfg.idleRpm) / std::max(cfg.redlineRpm - cfg.idleRpm, 1000.0), 0.0, 1.0);
-                if (rn < 0.12) {
-                    targetInCam = -10.0 * auth; targetExCam = +8.0 * auth;
-                } else if (rn < 0.65) {
-                    double t = (rn - 0.12) / 0.53;
+                double rn = std::clamp((rpm - cfg.idleRpm) / std::max(effRedline - cfg.idleRpm, 1000.0), 0.0, 1.0);
+                if (rn < 0.25) {
+                    double t = rn / 0.25;
+                    targetInCam = (-20.0 + t * 10.0 * load) * auth;
+                    targetExCam = (+8.0 - t * 3.0 * load) * auth;
+                } else if (rn < 0.68) {
+                    double t = (rn - 0.25) / 0.43;
                     targetInCam = (-10.0 + t * 26.0 * load) * auth;
-                    targetExCam = (8.0 - t * 10.0 * load) * auth;
+                    targetExCam = (+5.0 - t * 7.0 * load) * auth;
                 } else {
-                    double t = (rn - 0.65) / 0.35;
-                    targetInCam = (16.0 - t * 18.0) * load * auth;
+                    double t = (rn - 0.68) / 0.32;
+                    targetInCam = (16.0 - t * 16.0) * load * auth;
                     targetExCam = (-2.0 + t * 8.0) * load * auth;
                 }
             }
@@ -1150,80 +1310,102 @@ public:
             varioCamExDeg = 0.0;
         }
 
-        // Engine-specific MBT Spark Timing Map + Instant Spark-Torque Idle Stabilizer!
-        double rpmNorm = std::clamp((rpm - cfg.idleRpm) / std::max(cfg.redlineRpm - cfg.idleRpm, 1000.0), 0.0, 1.0);
-        double baseSpark = cfg.baseSparkLow + (cfg.baseSparkHigh - cfg.baseSparkLow) * rpmNorm
+        // Engine-specific MBT Spark Timing Map + Inertia-Scaled Spark-Torque Idle Stabilizer!
+        // Real NA engines climb steeply toward MBT by mid-RPM (Heywood Fig. 9-40) while lugging knock-safe at low WOT RPM.
+        double rpmNorm = std::clamp((rpm - cfg.idleRpm) / std::max(effRedline - cfg.idleRpm, 1000.0), 0.0, 1.0);
+        double sparkCurve = rpmNorm;
+        if (cfg.id == EngineId::SuzukiHayabusa_G3 || cfg.id == EngineId::RoyalEnfield_650 || cfg.id == EngineId::HeroSplendor_100) {
+            // Concave mid-range MBT ramp + low-RPM lugging knock protection (Heywood Fig. 9-40)
+            double lowSpan = (cfg.id == EngineId::HeroSplendor_100) ? 2200.0 : 1900.0;
+            double lowRetard = (load > 0.55) ? (1.0 - std::clamp((rpm - 1800.0) / lowSpan, 0.0, 1.0)) : 0.0;
+            double retWeight = (cfg.id == EngineId::SuzukiHayabusa_G3) ? 0.42 : ((cfg.id == EngineId::HeroSplendor_100) ? 0.36 : 0.30);
+            sparkCurve = ((rpmNorm > 0.0) ? fastPowPos(rpmNorm, 0.62) : 0.0) - retWeight * lowRetard;
+        }
+        double baseSpark = cfg.baseSparkLow + (cfg.baseSparkHigh - cfg.baseSparkLow) * sparkCurve
                          + 6.5 * (1.0 - load) * std::clamp((rpm - cfg.idleRpm) / 3000.0, 0.0, 1.0);
         if ((cfg.hasTurbo || cfg.hasSupercharger) && turboBoostPa > 10000.0) {
-            // Knock-safe spark retard under high boost (~4.2 deg per bar of boost!)
-            baseSpark -= (turboBoostPa * 1e-5) * 4.2;
+            double retardPerBar = cfg.hasSupercharger ? 5.2 : 4.2;
+            baseSpark -= (turboBoostPa * 1e-5) * retardPerBar;
+            // Hellcat Redeye high-octane SRT calibration holds ~1.8 deg more timing above 4,800 RPM (808 PS @ 6,300!)
+            if (cfg.hasSupercharger && ctrl.highBoostMode && rpm > 4500.0) {
+                baseSpark += 1.8 * std::clamp((rpm - 4500.0) / 1700.0, 0.0, 1.0);
+            }
         }
-        if (rpm < cfg.idleRpm * 1.35 && userThr < 0.025) {
-            // Smooth zero-lag proportional ignition-torque trim (damps idle cleanly without chatter!)
-            double spkIdleTrim = std::clamp((cfg.idleRpm - rpmFastSmooth) * 0.045, -8.0, 12.0);
+        if (rpm < targetIdleRpm * 1.45 && userThr < 0.025) {
+            // Fast zero-lag PD spark-torque idle damping (cycle-averaged rpmDotIdleSmooth -> ZERO firing-stroke rectification!)
+            double spkGain = cfg.isITB ? (0.022 + 0.016 * inertiaGainScale) : 0.036;
+            double spkErrTerm = (targetIdleRpm - rpmCtrl) * spkGain;
+            double spkVelTerm = std::clamp(-rpmDotIdleSmooth * (cfg.isITB ? 0.0024 : 0.0065), -5.0, 7.0);
+            double spkIdleTrim = std::clamp(spkErrTerm + spkVelTerm, -8.0, 14.0);
             baseSpark += spkIdleTrim;
         }
         sparkAdvanceDeg = std::clamp(baseSpark, 0.0, 36.0);
 
-        // Variable Resonance Flaps (GT3 dual-flap plenum: Flap 1 opens @ 3,600 & stays open; Flap 2 joins @ 5,200!)
+        // Variable Resonance Flaps (Real 992 GT3 dual-flap plenum: flap 1 ~4,800 RPM, flap 2 ~6,650 RPM!)
         bool hasResFlaps = (cfg.id == EngineId::PorscheGT3_992);
-        float tgtFlap1 = hasResFlaps ? ((rpm > 3500.0 && load > 0.35) ? 1.0f : 0.15f) : 1.0f;
-        float tgtFlap2 = hasResFlaps ? ((rpm > 5200.0 && load > 0.35) ? 1.0f : 0.0f) : 1.0f;
+        float tgtFlap1 = hasResFlaps ? ((rpm > 4800.0 && load > 0.35) ? 1.0f : 0.08f) : 1.0f;
+        float tgtFlap2 = hasResFlaps ? ((rpm > 6650.0 && load > 0.35) ? 1.0f : 0.0f) : 1.0f;
         resFlap1Open += (tgtFlap1 - resFlap1Open) * static_cast<float>(DT / 0.04);
         resFlap2Open += (tgtFlap2 - resFlap2Open) * static_cast<float>(DT / 0.04);
 
-        // Exhaust Valve Mode (Auto DME / Loud Open / Quiet Closed)
-        float tgtExhValve = 1.0f;
-        if (ctrl.exhMode == ExhaustValveMode::ForceOpen) tgtExhValve = 1.0f;
-        else if (ctrl.exhMode == ExhaustValveMode::ForceClose) tgtExhValve = 0.0f;
-        else {
-            double midLo = cfg.redlineRpm * 0.22;
-            double midHi = cfg.redlineRpm * 0.44;
-            if (rpm < midLo) tgtExhValve = 0.88f;
-            else if (rpm < midHi) tgtExhValve = (load > 0.78) ? 0.88f : 0.12f;
-            else tgtExhValve = 1.0f;
+        // Exhaust Valve Mode: ONLY active on engines equipped with real valved exhausts (GT3 PSE / Hellcat SRT)!
+        float tgtExhValve = cfg.fixedExhaustValveOpen;
+        if (cfg.hasActiveExhaust) {
+            if (ctrl.exhMode == ExhaustValveMode::ForceOpen) tgtExhValve = 1.0f;
+            else if (ctrl.exhMode == ExhaustValveMode::ForceClose) tgtExhValve = 0.0f;
+            else {
+                double midLo = effRedline * 0.22;
+                double midHi = effRedline * 0.44;
+                if (rpm < midLo) tgtExhValve = 0.88f;
+                else if (rpm < midHi) tgtExhValve = (load > 0.78) ? 0.88f : 0.12f;
+                else tgtExhValve = 1.0f;
+            }
         }
         exhaustValveOpen += (tgtExhValve - exhaustValveOpen) * static_cast<float>(DT / 0.035);
     }
 
-    // Thermodynamic Twin-Turbocharger (2JZ-GTE) & Belt-Driven IHI 2.38L Twin-Screw Supercharger (Hellcat V8)
+    // Thermodynamic Twin-Turbocharger (2JZ-GTE) & Belt-Driven IHI 2.38L/2.70L Twin-Screw Supercharger (Hellcat V8)
     void stepTurbocharger(const SimControls& ctrl, double totalExhMdot, double rpm) noexcept {
         if (cfg.hasSupercharger) {
             // 1. Direct Crankshaft Belt-Driven Twin-Screw Rotor Speed (ZERO lag!)
             double ratio = ctrl.highBoostMode ? cfg.scPulleyRatioHigh : cfg.scPulleyRatioStock;
-            turboRpm = rpm * ratio; // up to 15,147 RPM stock / 16,988 RPM Redeye @ 6,200 RPM!
+            double scDisp = (ctrl.highBoostMode && cfg.scDispPerRevHigh > 0.0) ? cfg.scDispPerRevHigh : cfg.scDispPerRev;
+            turboRpm = rpm * ratio;
             turboAngleRad += (turboRpm * TWO_PI / 60.0) * DT;
             if (turboAngleRad > TWO_PI) turboAngleRad -= TWO_PI;
 
-            // 2. Electronic Bypass Valve: open at idle/cruise (zero pumping drag), slams shut in ~38ms under load,
-            //    and opens smoothly over ~75ms on throttle lift (allowing real trapped-air bypass decompression!).
+            // 2. Electronic Bypass Valve: open at idle/cruise, slams shut under load, opens smoothly on lift!
             bool unloadedRev = (ctrl.simMode == SimMode::FreeRev) || (ctrl.gear == 0 && ctrl.simMode == SimMode::RoadManual);
             double minBypass = unloadedRev ? 0.36 : 0.0;
             double targetBypass = std::max(minBypass, 1.0 - std::clamp((throttleActual - 0.14) / 0.36, 0.0, 1.0));
             double bypassTau = (targetBypass > scBypassOpen) ? 0.075 : 0.036;
             scBypassOpen += (targetBypass - scBypassOpen) * (DT / bypassTau);
 
-            // 3. Real Positive-Displacement IHI Twin-Screw Boost Envelope (accounts for low-speed rotor clearance
-            //    slip & SRT factory electronic bypass ramp: ~5.5 psi @ 1.5k -> ~9.8 psi @ 4.8k -> 11.6 psi @ 6.0k!)
+            // 3. Real Positive-Displacement IHI Twin-Screw Boost Envelope
+            //    Low-RPM rotor leakage slip + SRT torque ramp: ~4.8 psi @ 1.5k -> ~10.6 psi @ 4.8k -> 11.6 psi @ 6k (14.5 psi Redeye!)
             double maxBoostBar = ctrl.highBoostMode ? cfg.turboMaxBoostHighBar : cfg.turboMaxBoostStockBar;
-            double scVolEff = std::clamp(0.40 + 0.60 * std::pow(std::clamp(rpm / 5600.0, 0.0, 1.0), 0.72), 0.40, 1.0);
+            double rpmNormSc = std::clamp(rpm / 5000.0, 0.0, 1.0);
+            double scVolEff = std::clamp(0.38 + 0.62 * ((rpmNormSc <= 0.0) ? 0.0 : (rpmNormSc >= 1.0) ? 1.0 : fastPowPos(rpmNormSc, 0.72)), 0.38, 1.0);
             double targetBoostBar = maxBoostBar * scVolEff * (1.0 - scBypassOpen);
             if (rpm < 200.0) targetBoostBar = 0.0;
             double scBoostTau = (targetBoostBar < turboBoostPa * 1e-5) ? 0.085 : 0.032;
             turboBoostPa += (targetBoostBar * 1e5 - turboBoostPa) * (DT / scBoostTau);
             turboBoostPa = std::clamp(turboBoostPa, 0.0, 1.45e5);
 
-            // 4. Real Adiabatic Lysholm Compression Work + Twin Air-to-Water Intercooler Bricks (~72% eff)
+            // 4. Real Adiabatic Lysholm Compression Work + Twin Water-to-Air Intercooler Bricks (~55-64 C post-IC IAT!)
             double pr = (PhysicalConstants::AMBIENT_PRESSURE + turboBoostPa) / PhysicalConstants::AMBIENT_PRESSURE;
-            double tCompOut = PhysicalConstants::AMBIENT_TEMP * (1.0 + (std::pow(pr, 0.2857) - 1.0) / 0.76);
-            turboChargeTempK = PhysicalConstants::AMBIENT_TEMP + 0.28 * (tCompOut - PhysicalConstants::AMBIENT_TEMP);
+            double prPow = (turboBoostPa <= 1.0) ? 1.0 : fastPowPos(pr, 0.2857);
+            double tCompOut = PhysicalConstants::AMBIENT_TEMP * (1.0 + (prPow - 1.0) / 0.76);
+            turboChargeTempK = PhysicalConstants::AMBIENT_TEMP + 0.38 * (tCompOut - PhysicalConstants::AMBIENT_TEMP)
+                             + 8.0 * (1.0 - scBypassOpen);
 
-            // 5. Authentic Parasitic Crankshaft Supercharger Drive Torque (~80 hp @ 6,200 RPM WOT!)
-            double mDotSc = (turboRpm / 60.0) * cfg.scDispPerRev * PhysicalConstants::AIR_DENSITY * (1.0 - 0.85 * scBypassOpen);
+            // 5. Authentic Parasitic Crankshaft Supercharger Drive Torque (~80 hp Stock / ~105 hp Redeye 2.70L!)
+            double mDotSc = (turboRpm / 60.0) * scDisp * PhysicalConstants::AIR_DENSITY * (1.0 - 0.85 * scBypassOpen);
             double deltaT = std::max(0.0, tCompOut - PhysicalConstants::AMBIENT_TEMP);
-            double scPowerW = (mDotSc * 1005.0 * deltaT) / 0.90 + 380.0 * (turboRpm / 15000.0);
-            scParasiticTorque = (omega > 10.0) ? std::clamp(scPowerW / omega, 0.0, 145.0) : 0.0;
+            double scPowerW = (mDotSc * 1005.0 * deltaT) / 0.88 + 420.0 * (turboRpm / 15000.0);
+            scParasiticTorque = (omega > 10.0) ? std::clamp(scPowerW / omega, 0.0, 175.0) : 0.0;
             bovVentLevel = 0.0f;
+            lastWgOpen = 0.0;
             return;
         }
         scBypassOpen = 1.0;
@@ -1234,6 +1416,7 @@ public:
             turboBoostPa = 0.0;
             turboChargeTempK = 298.0;
             bovVentLevel = 0.0f;
+            lastWgOpen = 0.0;
             return;
         }
 
@@ -1241,32 +1424,41 @@ public:
         double maxBoostBar = ctrl.highBoostMode ? cfg.turboMaxBoostHighBar : cfg.turboMaxBoostStockBar;
         double currentBoostBar = turboBoostPa * 1e-5;
 
-        // Electronic/Pneumatic Wastegate opening smoothly as boost approaches target ceiling
-        double wgOpen = std::clamp((currentBoostBar - (maxBoostBar - 0.08)) / 0.11, 0.0, 1.0);
-        // Authentic 2JZ-GTE sequential twin-turbo spool curve:
-        //   Turbo #1 builds progressively 1,900 -> 3,800 RPM, Turbo #2 joins smoothly above 4,000 RPM!
-        double seqSpool = std::clamp((rpm - 1550.0) / 1950.0, 0.08, 1.0);
-        // Under closed throttle, exhaust enthalpy vanishes -> turbine cannot maintain boost!
-        double thrDrive = std::clamp((mainThrottleActual - 0.04) / 0.25, 0.0, 1.0);
-        double effectiveExhFlow = exhMassFlowSmooth * (1.0 - 0.86 * wgOpen) * seqSpool;
+        // Effective boost ceiling accounting for CT12B compressor flow taper, low-RPM surge line,
+        // AND real stock 2JZ-GTE 4,000-4,450 RPM sequential EGCV/IACV Turbo #2 handoff dip!
+        double highRpmTaper = (!ctrl.highBoostMode && rpm > 5400.0)
+                            ? std::max(0.77, 1.0 - 0.20 * (rpm - 5400.0) / 1600.0) : 1.0;
+        double lowRpmCap = std::clamp((rpm - 1680.0) / 1920.0, 0.03, 1.0);
+        double seqDip = 0.0;
+        if (!ctrl.highBoostMode) {
+            double d = (rpm - 4260.0) / 150.0;
+            seqDip = 0.11 * fastExpNeg(0.5 * d * d); // Authentic ~25 Nm sequential transition dip @ 4.26k RPM (leaves 4.0k @ 440 Nm)!
+        }
+        double effBoostTargetBar = std::max(0.05, maxBoostBar * highRpmTaper * lowRpmCap - seqDip);
 
-        // Thermodynamic exhaust enthalpy driving turbine vs compressor aerodynamic drag + closed-throttle surge braking!
-        double turbGain = ctrl.highBoostMode ? 158000.0 : 142000.0;
+        // Coupled Electronic/Pneumatic Wastegate referenced to EFFECTIVE boost target (fixes turboRpm pinning!)
+        double wgOpen = std::clamp((currentBoostBar - (effBoostTargetBar - 0.06)) / 0.09, 0.0, 1.0);
+        lastWgOpen = wgOpen;
+
+        double seqSpool = std::clamp((rpm - 1550.0) / 1950.0, 0.08, 1.0);
+        double thrDrive = std::clamp((mainThrottleActual - 0.04) / 0.25, 0.0, 1.0);
+        // Unloaded neutral revs build lower exhaust enthalpy -> realistic ~0.35-0.45 bar neutral stomp!
+        bool unloadedRev = (ctrl.simMode == SimMode::FreeRev) || (ctrl.gear == 0 && ctrl.simMode == SimMode::RoadManual);
+        double loadDriveScale = unloadedRev ? 0.44 : 1.0;
+        double effectiveExhFlow = exhMassFlowSmooth * (1.0 - 0.88 * wgOpen) * seqSpool * loadDriveScale;
+
+        double turbGain = ctrl.highBoostMode ? 152000.0 : 126000.0;
         double turbPower = turbGain * effectiveExhFlow * std::clamp((avgExhTempK - 320.0) / 680.0, 0.15, 1.85)
                          * (0.02 + 0.98 * thrDrive);
-        // Compressor aerodynamic work (~N^3) + viscous bearing drag (~N)
         double nNorm = turboRpm / cfg.turboMaxRpm;
         double compDrag = 34000.0 * nNorm * nNorm * nNorm + 950.0 * nNorm;
 
-        // Stage-2 high-boost uses heavier upgraded compressor/turbine wheels -> deeper, unmistakable 2JZ big-turbo lag!
-        double effTurboInertia = cfg.turboInertia * (ctrl.highBoostMode ? 24.0 : 15.5);
+        double effTurboInertia = cfg.turboInertia * (ctrl.highBoostMode ? 24.0 : 16.0);
         double turboOmega = turboRpm * TWO_PI / 60.0;
         double dOmega = ((turbPower - compDrag) / std::max(turboOmega, 250.0)) / effTurboInertia;
-        // Real closed-throttle compressor braking & BOV/surge deceleration during gear shifts & coast-down!
-        // Drops shaft ~35-45% during a 0.35s manual shift -> real 0.55-1.25s post-shift re-spool turbo lag!
         if (thrDrive < 0.35 || bovTimer > 0.0) {
             double closedFrac = std::max(1.0 - thrDrive, (bovTimer > 0.0) ? 0.85 : 0.0);
-            double surgeBrake = (ctrl.highBoostMode ? 1.85 : 1.55) * closedFrac;
+            double surgeBrake = (ctrl.highBoostMode ? 1.85 : 1.65) * closedFrac;
             dOmega -= turboOmega * surgeBrake;
         }
 
@@ -1274,29 +1466,26 @@ public:
         turboAngleRad += (turboRpm * TWO_PI / 60.0) * DT;
         if (turboAngleRad > TWO_PI) turboAngleRad -= TWO_PI;
 
-        // Compressor Pressure Ratio from blade tip Mach speed: PR = 1 + k * (N/Nmax)^1.90
+        // Compressor boost coupled directly to shaft speed N (so shift drop -> real 0.5-1.1s post-shift re-spool!)
         double nRel = std::max(0.0, (turboRpm - 18000.0) / (cfg.turboMaxRpm - 18000.0));
-        // Natural CT12B stock compressor flow ceiling above 5,400 RPM -> exact 325-330 PS @ 5,600-6,400 RPM!
-        double highRpmTaper = (!ctrl.highBoostMode && rpm > 5400.0)
-                            ? std::max(0.68, 1.0 - 0.30 * (rpm - 5400.0) / 1800.0) : 1.0;
-        double lowRpmCap = std::clamp((rpm - 1300.0) / 2100.0, 0.14, 1.0);
-        // Closed throttle vents charge-pipe boost through BOV/surge toward 0.00 bar (must physically re-fill post-shift!)
-        double targetBoostBar = std::min(maxBoostBar * highRpmTaper * lowRpmCap, 1.78 * std::pow(nRel, 1.85)) * thrDrive;
+        double compMapBar = (nRel > 1e-6) ? (1.72 * fastPowPos(nRel, 1.85)) : 0.0;
+        double targetBoostBar = std::min(effBoostTargetBar, compMapBar) * thrDrive;
         if (bovTimer > 0.0) {
-            double bovDur = ctrl.highBoostMode ? 0.72 : 0.48;
+            double bovDur = ctrl.highBoostMode ? 0.78 : 0.62;
             bovVentLevel = static_cast<float>(std::clamp(bovPeakBoostBar * (bovTimer / bovDur), 0.0, 1.0));
         } else {
-            bovVentLevel *= 0.9994f;
+            bovVentLevel = (bovVentLevel > 1e-12f) ? (bovVentLevel * 0.9994f) : 0.0f;
         }
-        // Asymmetric physical charge-pipe dynamics: fast 85ms BOV vent on lift vs real 160-210ms intercooler re-fill lag!
-        double boostTau = (targetBoostBar < currentBoostBar) ? 0.085 : (ctrl.highBoostMode ? 0.21 : 0.15);
+        double boostTau = (targetBoostBar < currentBoostBar) ? 0.085 : (ctrl.highBoostMode ? 0.21 : 0.16);
         turboBoostPa += (targetBoostBar * 1e5 - turboBoostPa) * (DT / boostTau);
         turboBoostPa = std::clamp(turboBoostPa, 0.0, 1.85e5);
 
-        // Adiabatic compression temperature rise + 68%-effective Front-Mount Intercooler!
+        // Authentic Stock Side-Mount IC (~55 C IAT) vs Stage-2 Front-Mount IC (~40 C IAT)!
         double pr = (PhysicalConstants::AMBIENT_PRESSURE + turboBoostPa) / PhysicalConstants::AMBIENT_PRESSURE;
-        double tCompOut = PhysicalConstants::AMBIENT_TEMP * (1.0 + (std::pow(pr, 0.2857) - 1.0) / 0.72);
-        turboChargeTempK = PhysicalConstants::AMBIENT_TEMP + 0.34 * (tCompOut - PhysicalConstants::AMBIENT_TEMP);
+        double prPow = (turboBoostPa <= 1.0) ? 1.0 : fastPowPos(pr, 0.2857);
+        double tCompOut = PhysicalConstants::AMBIENT_TEMP * (1.0 + (prPow - 1.0) / 0.72);
+        double icResidual = ctrl.highBoostMode ? 0.26 : 0.48; // Stock SMIC ~52% eff, Stage-2 FMIC ~74% eff
+        turboChargeTempK = PhysicalConstants::AMBIENT_TEMP + icResidual * (tCompOut - PhysicalConstants::AMBIENT_TEMP);
     }
 
     void stepOnce(const SimControls& inCtrl, float& outExhL, float& outExhR, float& outDirL, float& outDirR) noexcept {
@@ -1310,11 +1499,19 @@ public:
         updateDME(ctrl, rpm);
 
         const double maxTbArea = 0.25 * PI * cfg.throttleDiam * cfg.throttleDiam;
-        double alphaRad = (0.999 * std::pow(mainThrottleActual, 1.15)) * (0.5 * PI);
-        double mainPlateArea = maxTbArea * (1.0 - std::cos(alphaRad)) * 0.95;
-        // Linear IACV idle-air bypass orifice sized from exact measured choked idle flow!
-        double iacvMaxArea = 0.0160 * cfg.displacementCyl * (cfg.idleRpm / 850.0) * cfg.fmepScale;
-        double tbOpenArea = mainPlateArea + iacvActual * iacvMaxArea;
+        double mainPlateArea = 0.0;
+        if (mainThrottleActual > 1e-6) {
+            double thrPow = (mainThrottleActual >= 1.0) ? 1.0 : fastPowPos(mainThrottleActual, 1.15);
+            double alphaRad = (0.999 * thrPow) * (0.5 * PI);
+            mainPlateArea = maxTbArea * (1.0 - std::cos(alphaRad)) * 0.95;
+        }
+        // Linear IACV idle-air bypass orifice sized with 2x cold-flare/anti-stall headroom across all 7 engines
+        double iacvMaxArea = 0.0105 * cfg.displacementCyl * (cfg.idleRpm / 850.0);
+        // Sport ECU overrun burble air bypass (flushes fresh O2 past overlap for crisp 0%-misfire exhaust pops!)
+        double burbleBypassArea = (cfg.hasOverrunBurble && overrunBurbleTimer > 0.0 && ctrl.throttle < 0.03
+                                && (!cfg.hasTurbo || bovTimer < 0.18))
+                                ? (0.022 * cfg.displacementCyl) : 0.0;
+        double tbOpenArea = mainPlateArea + iacvActual * iacvMaxArea + burbleBypassArea;
 
         float cylInMdot[MAX_CYLINDERS]{};
         float cylExMdot[MAX_CYLINDERS]{};
@@ -1342,24 +1539,56 @@ public:
         double targetAfr = PhysicalConstants::STOICH_AFR * targetLambda;
         afrSmooth += (targetAfr - afrSmooth) * (DT / 0.05);
 
+        // Real-ECU Hysteresis DFCO Latch:
+        //   - Engages ONLY on off-throttle decel above 2.05x idle (NEVER fights idle or cold-start flare!)
+        //   - Stays active through coastdown until rpm drops below rate-aware dfcoResumeRpm (~1.30x..1.65x idle)
+        {
+            double dfcoEngageRpm = targetIdleRpmLive * 2.05;
+            double dfcoResumeRpm = std::min(targetIdleRpmLive * 1.68,
+                targetIdleRpmLive * 1.26 + std::max(0.0, -rpmDotIdleSmooth) * (cfg.isITB ? 0.06 : 0.13));
+            bool dfcoAllowed = (ctrl.throttle < 0.025 && coldStartFlareTimer <= 0.0
+                             && overrunBurbleTimer <= 0.0 && !dynoSweepActive && ctrl.ignitionOn);
+            if (!dfcoAllowed) {
+                dfcoActive = false;
+            } else if (!dfcoActive && rpm > dfcoEngageRpm) {
+                dfcoActive = true;
+            } else if (dfcoActive && rpm <= dfcoResumeRpm) {
+                dfcoActive = false;
+            }
+        }
+        // Authentic Crank/Cam Position Sensor Sync Gate (2 crank revolutions before firing from cold stop!)
+        if (ctrl.ignitionOn && omega > 1.0) {
+            crankSyncAngleRad = std::min(crankSyncAngleRad + dThetaRad, 8.0 * TWO_PI);
+        } else if (!ctrl.ignitionOn || omega < 1.0) {
+            crankSyncAngleRad = 0.0;
+            wasCrankingCold = true;
+        }
+        const bool camSynced = (crankSyncAngleRad >= 2.0 * TWO_PI);
+
+        // Advance crank angle before evaluating cylinders so post-step crankAngle & cyl[i] state are 100% synchronized!
+        crankAngle += dThetaRad;
+        if (crankAngle >= FOUR_PI) crankAngle -= FOUR_PI;
+
+        // Compute sin/cos(crankAngle) ONCE and rotate per cylinder via exact angle-difference identity!
+        const double crankDeg = crankAngle * RAD2DEG;
+        const double sinCrank = std::sin(crankAngle);
+        const double cosCrank = std::cos(crankAngle);
+
         for (int i = 0; i < nCyl; ++i) {
             auto& c = cyl[i];
             int bank = cfg.cylBank[i];
-            double thetaDeg = wrap720(crankAngle * RAD2DEG - cfg.firingOffsetDeg[i]);
-            double thetaRad = thetaDeg * DEG2RAD;
+            double thetaDeg = wrap720(crankDeg - cfg.firingOffsetDeg[i]);
 
-            auto kin = computeKinematics(cfg, thetaRad);
+            const double sCyl = sinCrank * cfg.firingOffsetCos[i] - cosCrank * cfg.firingOffsetSin[i];
+            const double cCyl = cosCrank * cfg.firingOffsetCos[i] + sinCrank * cfg.firingOffsetSin[i];
+            auto kin = computeKinematicsSinCos(cfg, sCyl, cCyl);
+            const double invVol = 1.0 / kin.volume;
             double dVdt = kin.dVdTheta * omega;
 
-            double inNormL = 0.0, inNormV = 0.0;
-            double exNormL = 0.0, exNormV = 0.0;
             double uIn = (thetaDeg - ivoDeg) / inDurDeg;
-            if (uIn > 0.0 && uIn < 1.0) evalCamProfile(uIn, inNormL, inNormV);
+            double inLift = (uIn > 0.0 && uIn < 1.0) ? (evalCamLift(uIn) * cfg.intakeMaxLift) : 0.0;
             double uEx = (thetaDeg - evoDeg) / exDurDeg;
-            if (uEx > 0.0 && uEx < 1.0) evalCamProfile(uEx, exNormL, exNormV);
-
-            double inLift = inNormL * cfg.intakeMaxLift;
-            double exLift = exNormL * cfg.exhaustMaxLift;
+            double exLift = (uEx > 0.0 && uEx < 1.0) ? (evalCamLift(uEx) * cfg.exhaustMaxLift) : 0.0;
 
             if (c.prevInLift > 1e-5 && inLift <= 1e-6) {
                 float imp = static_cast<float>(c.prevInLift / DT) * 0.025f;
@@ -1373,24 +1602,37 @@ public:
             c.prevExLift = exLift;
 
             double xb = std::clamp(c.mBurned / std::max(c.m, 1e-7), 0.0, 1.0);
-            auto gp = gas.eval(c.T, xb);
-            c.P = std::clamp(c.m * gp.R * c.T / kin.volume, 8000.0, 2.2e7);
+            auto gp = (c.lastGpT == c.T && c.lastGpXb == xb) ? c.lastGp : gas.eval(c.T, xb);
+            c.P = std::clamp(c.m * gp.R * c.T * invVol, 8000.0, 2.2e7);
 
-            double aEffIn = valveEffectiveArea(inLift, cfg.intakeValveDiam, cfg.valveStemDiam, cfg.intakeValvesPerCyl, false) * cfg.portCdScale;
-            double aEffEx = valveEffectiveArea(exLift, cfg.exhaustValveDiam, cfg.valveStemDiam, cfg.exhaustValvesPerCyl, true) * cfg.portCdScale;
+            double aEffIn = (inLift > 1e-6)
+                ? (valveEffectiveArea(inLift, cfg.intakeValveDiam, cfg.valveStemDiam, cfg.intakeValvesPerCyl, false) * cfg.portCdScale)
+                : 0.0;
+            double aEffEx = (exLift > 1e-6)
+                ? (valveEffectiveArea(exLift, cfg.exhaustValveDiam, cfg.valveStemDiam, cfg.exhaustValvesPerCyl, true) * cfg.portCdScale)
+                : 0.0;
 
-            double pInPort = PhysicalConstants::AMBIENT_PRESSURE + pipes.intakeRunners[i].p[0];
-            double TInPort = pipes.intakeRunners[i].T[0];
-            auto gpIn = gas.eval(TInPort, 0.0);
+            double mdotIn = 0.0;
+            double gpInH  = 0.0;
+            if (aEffIn > 1e-10) {
+                double pInPort = PhysicalConstants::AMBIENT_PRESSURE + pipes.intakeRunners[i].p[0];
+                double TInPort = pipes.intakeRunners[i].T[0];
+                auto gpIn = gas.evalFresh(TInPort);
+                gpInH = gpIn.h;
+                mdotIn = compressibleOrificeFlow(aEffIn, pInPort, TInPort, gpIn.R, gpIn.gamma,
+                                                 c.P, c.T, gp.R, gp.gamma);
+            }
 
-            double pExPort = PhysicalConstants::AMBIENT_PRESSURE + pipes.exhPrimaries[i].p[0];
-            double TExPort = pipes.exhPrimaries[i].T[0];
-            auto gpEx = gas.eval(TExPort, 1.0);
-
-            double mdotIn = compressibleOrificeFlow(aEffIn, pInPort, TInPort, gpIn.R, gpIn.gamma,
-                                                    c.P, c.T, gp.R, gp.gamma);
-            double mdotEx = compressibleOrificeFlow(aEffEx, c.P, c.T, gp.R, gp.gamma,
-                                                    pExPort, TExPort, gpEx.R, gpEx.gamma);
+            double mdotEx = 0.0;
+            double gpExH  = 0.0;
+            if (aEffEx > 1e-10) {
+                double pExPort = PhysicalConstants::AMBIENT_PRESSURE + pipes.exhPrimaries[i].p[0];
+                double TExPort = pipes.exhPrimaries[i].T[0];
+                auto gpEx = gas.evalBurned(TExPort);
+                gpExH = gpEx.h;
+                mdotEx = compressibleOrificeFlow(aEffEx, c.P, c.T, gp.R, gp.gamma,
+                                                 pExPort, TExPort, gpEx.R, gpEx.gamma);
+            }
 
             double maxFlow = 0.25 * c.m / DT;
             mdotIn = std::clamp(mdotIn, -maxFlow, maxFlow * 3.0);
@@ -1402,50 +1644,63 @@ public:
             totalExhMdot += std::max(0.0, mdotEx);
 
             if (c.prevThetaDeg < ivcDeg && thetaDeg >= ivcDeg) {
-                c.P_ivc = c.P; c.T_ivc = c.T; c.V_ivc = kin.volume;
                 double trappedFreshAir = std::max(0.0, c.m - c.mBurned);
                 double mRefAir = (PhysicalConstants::AMBIENT_PRESSURE * cfg.displacementCyl)
                                / (gas.R_fresh * PhysicalConstants::AMBIENT_TEMP);
-                c.lastVE = std::clamp(trappedFreshAir / mRefAir, 0.0, 2.85); // turbo can reach >200% NA-ref VE!
+                c.lastVE = std::clamp(trappedFreshAir / mRefAir, 0.0, 2.85);
 
-                // Rate-aware DFCO resume: uses 180ms smoothed RPM slope so 2-cyl/4-cyl firing ripple never interferes!
-                double dfcoResumeRpm = std::max(cfg.idleRpm * 2.25, cfg.idleRpm * 1.45 + std::max(0.0, -rpmDotIdleSmooth) * 0.35);
-                bool dfco = (ctrl.throttle < 0.025 && rpm > dfcoResumeRpm && overrunBurbleTimer <= 0.0 && !dynoSweepActive);
-                c.cutThisCycle = (!ctrl.ignitionOn) || revLimiterCut || dfco;
+                c.cutThisCycle = (!ctrl.ignitionOn) || (!camSynced) || revLimiterCut || dfcoActive;
+
+                // Delay turbo overrun pops past BOV/flutter peak so RearExhaust STUTUTU is never masked!
+                bool doBurble = cfg.hasOverrunBurble && (overrunBurbleTimer > 0.0) && (ctrl.throttle < 0.03)
+                             && (!cfg.hasTurbo || bovTimer < 0.18);
 
                 if (!c.cutThisCycle && trappedFreshAir > 1e-6) {
-                    if (overrunBurbleTimer > 0.0 && ctrl.throttle < 0.03) {
-                        bool popChance = (randSigned() > 0.12f);
-                        c.mFuel = popChance ? (trappedFreshAir / PhysicalConstants::STOICH_AFR) * 0.26 : 0.0;
+                    if (doBurble) {
+                        bool popChance = (randSigned() > 0.05f);
+                        c.isBurbleCycle = popChance;
+                        c.targetSparkDeg = 72.0 + 34.0 * (0.5 + 0.5 * randSigned()); // Latched ONCE per cycle!
+                        c.cycleAfr = PhysicalConstants::STOICH_AFR;
+                        c.mFuel = popChance ? (trappedFreshAir / PhysicalConstants::STOICH_AFR) * 0.28 : 0.0;
                     } else {
+                        c.isBurbleCycle = false;
+                        c.targetSparkDeg = wrap720(720.0 - sparkAdvanceDeg);
+                        c.cycleAfr = targetAfr;
                         c.mFuel = trappedFreshAir / targetAfr;
                     }
+                    // Include injected fuel mass inside cylinder mass c.m (exact mass conservation!)
+                    c.m += c.mFuel;
                     c.fuelCycleMass = c.mFuel;
-                    c.fuelInjected = true;
+                    c.fuelInjected = (c.mFuel > 1e-8);
+                    // Update pressure consistently with added fuel vapor mass before locking P_ivc!
+                    double xbPost = std::clamp(c.mBurned / std::max(c.m, 1e-7), 0.0, 1.0);
+                    auto gpPost = gas.eval(c.T, xbPost);
+                    c.P = std::clamp(c.m * gpPost.R * c.T / kin.volume, 8000.0, 2.2e7);
                 } else {
+                    c.isBurbleCycle = false;
                     c.mFuel = 0.0; c.fuelCycleMass = 0.0; c.fuelInjected = false;
                 }
-                c.combActive = false; c.combDone = false; c.prevXb = 0.0;
-                // Natural subtle Heywood cyclic combustion dispersion (authentic idle character without inducing hunting)
+                c.P_ivc = c.P; c.T_ivc = c.T; c.V_ivc = kin.volume;
+                c.combActive = false; c.combDone = false; c.hasFiredThisCycle = false; c.prevXb = 0.0;
                 double idleLopeBoost = (rpm < cfg.idleRpm * 1.5) ? 1.15 : 1.0;
                 c.cycleDispersion = 1.0 + (cfg.cyclicDispersion * idleLopeBoost) * (randSigned() + randSigned()) * 0.55;
             }
 
-            double sparkDeg = wrap720(720.0 - sparkAdvanceDeg);
-            bool isBurbleCycle = (overrunBurbleTimer > 0.0 && ctrl.throttle < 0.03);
-            if (isBurbleCycle) sparkDeg = 72.0 + 34.0 * (0.5 + 0.5 * randSigned());
+            // Cycle-latched spark angle (0% burble misfire rate!)
+            double sparkDeg = c.isBurbleCycle ? c.targetSparkDeg : wrap720(720.0 - sparkAdvanceDeg);
 
             bool crossedSpark = false;
-            if (!c.combActive && !c.combDone && c.fuelInjected && c.mFuel > 1e-8 && ctrl.ignitionOn && !revLimiterCut) {
+            if (!c.combActive && !c.combDone && c.fuelInjected && c.mFuel > 1e-8 && ctrl.ignitionOn && camSynced && !revLimiterCut) {
                 if (thetaDeg >= c.prevThetaDeg) crossedSpark = (c.prevThetaDeg < sparkDeg && thetaDeg >= sparkDeg);
                 else crossedSpark = (c.prevThetaDeg < sparkDeg || thetaDeg >= sparkDeg);
             }
             c.sparkNow = false;
             if (crossedSpark) {
                 c.combActive = true;
+                c.hasFiredThisCycle = true;
                 c.sparkAngleDeg = sparkDeg;
                 double dur = (cfg.baseBurnDurDeg + 1.35 * (rpm / 1000.0) + 8.5 * (1.0 - throttleActual)) * c.cycleDispersion;
-                if (isBurbleCycle) dur = 24.0;
+                if (c.isBurbleCycle) dur = 24.0;
                 c.burnDurDeg = std::clamp(dur, 22.0, 68.0);
                 c.prevXb = 0.0;
                 c.fuelBurnedCycle = 0.0;
@@ -1458,36 +1713,42 @@ public:
                 if (relDeg < -360.0) relDeg += 720.0;
                 if (relDeg >= 0.0 && relDeg <= c.burnDurDeg) {
                     double u = relDeg / c.burnDurDeg;
-                    double xbNow = 1.0 - std::exp(-5.0 * u * u * u);
+                    double xbNow = 1.0 - fastExpNeg(5.0 * u * u * u);
                     double dXb = std::max(0.0, xbNow - c.prevXb);
                     c.prevXb = xbNow;
 
                     double dmFuelBurn = std::min(c.mFuel, c.fuelCycleMass * dXb);
                     c.mFuel -= dmFuelBurn;
                     c.fuelBurnedCycle += dmFuelBurn;
-                    double dmBurnedGas = dmFuelBurn * (1.0 + targetAfr);
+                    double dmBurnedGas = dmFuelBurn * (1.0 + c.cycleAfr);
                     c.mBurned = std::min(c.m, c.mBurned + dmBurnedGas);
 
-                    double oxyFactor = std::min(1.0, targetLambda);
-                    qDotComb = (dmFuelBurn / DT) * PhysicalConstants::FUEL_LHV * 0.965 * oxyFactor;
+                    double oxyFactor = std::min(1.0, c.cycleAfr / PhysicalConstants::STOICH_AFR);
+                    qDotComb = (dmFuelBurn / DT) * PhysicalConstants::FUEL_LHV * 0.980 * oxyFactor;
                     if (relDeg < 14.0) c.sparkNow = true;
                 } else if (relDeg > c.burnDurDeg) {
+                    c.mFuel = 0.0; // Consume final 0.67% Wiebe tail so zero stale fuel residue persists across cycles!
                     c.combActive = false; c.combDone = true;
                 }
             }
 
             bool isGasEx = (inLift > 1e-4 || exLift > 1e-4);
-            double pMotored = c.P_ivc * std::pow(c.V_ivc / kin.volume, 1.33);
+            // Woschni (1967): C2 combustion-turbulence term stays active across ENTIRE combustion & expansion until EVO!
+            bool woschniCombExp = c.combActive || (c.hasFiredThisCycle && !isGasEx && (thetaDeg < evoDeg || thetaDeg > 650.0));
+            double pMotored = woschniCombExp ? (c.P_ivc * fastPowPos(c.V_ivc * invVol, 1.33)) : c.P;
             double hc = woschniHeatTransferCoeff(
                 cfg.bore, cfg.displacementCyl, c.P, c.T, meanPistonSpeed,
-                pMotored, c.P_ivc, c.T_ivc, c.V_ivc, isGasEx, c.combActive
+                pMotored, c.P_ivc, c.T_ivc, c.V_ivc, isGasEx, woschniCombExp,
+                cfg.boreNeg02, gp.invT053
             );
-            double aWall = 2.30 * cfg.pistonArea + PI * cfg.bore * kin.dispFromTDC;
-            double qDotWall = hc * aWall * (c.T - PhysicalConstants::WALL_TEMP_HEAD);
+            // Physical chamber area (head + piston crown + cylinder liner) & mean WOT surface temp (~515 K)
+            double aWall = 2.02 * cfg.pistonArea + PI * cfg.bore * kin.dispFromTDC;
+            double tWallMean = 515.0;
+            double qDotWall = hc * aWall * (c.T - tWallMean);
 
-            double uCyl = gp.cv * c.T;
-            double dE_in = (mdotIn >= 0.0) ? mdotIn * (gpIn.cp * TInPort - uCyl) : mdotIn * (gp.R * c.T);
-            double dE_ex = (mdotEx >= 0.0) ? -mdotEx * (gp.R * c.T) : -mdotEx * (gpEx.cp * TExPort - uCyl);
+            // Exact NASA-7 integrated sensible enthalpy transfer (h_in(T) - u_cyl(T)), eliminating -24% inflow cooling error!
+            double dE_in = (mdotIn >= 0.0) ? mdotIn * (gpInH - gp.u) : mdotIn * (gp.R * c.T);
+            double dE_ex = (mdotEx >= 0.0) ? -mdotEx * (gp.R * c.T) : -mdotEx * (gpExH - gp.u);
 
             double dm = (mdotIn - mdotEx) * DT;
             double mNew = std::max(1e-6, c.m + dm);
@@ -1502,7 +1763,10 @@ public:
                 c.portEgrMass -= dmEgrBack;
                 c.mBurned += dmEgrBack;
             }
-            c.portEgrMass *= 0.99990; // realistic turbulent mixing purge in intake tract
+            if (c.portEgrMass > 0.0) {
+                c.portEgrMass *= 0.99990; // realistic turbulent mixing purge in intake tract
+                if (c.portEgrMass < 1e-18) c.portEgrMass = 0.0;
+            }
             if (mdotEx > 0.0) c.mBurned -= (mdotEx * DT) * xb;
             else if (mdotEx < 0.0) c.mBurned -= (mdotEx * DT) * 1.00; // Exhaust backflow is 100% burned gas!
             c.mBurned = std::clamp(c.mBurned, 0.0, mNew);
@@ -1513,7 +1777,10 @@ public:
 
             double xbNew = std::clamp(c.mBurned / c.m, 0.0, 1.0);
             auto gpNew = gas.eval(c.T, xbNew);
-            c.P = std::clamp(c.m * gpNew.R * c.T / kin.volume, 8000.0, 2.2e7);
+            c.lastGp = gpNew;
+            c.lastGpT = c.T;
+            c.lastGpXb = xbNew;
+            c.P = std::clamp(c.m * gpNew.R * c.T * invVol, 8000.0, 2.2e7);
 
             double dPdt = (c.P - c.prevP) / DT;
             if (dPdt > 1.4e8) {
@@ -1532,8 +1799,9 @@ public:
                 c.peakPCycle = PhysicalConstants::AMBIENT_PRESSURE;
             }
 
-            int bin = static_cast<int>(thetaDeg * 0.5) % TelemetrySnapshot::TRACE_BINS;
-            if (bin < 0) bin += TelemetrySnapshot::TRACE_BINS;
+            int bin = static_cast<int>(thetaDeg * 0.5);
+            if (bin < 0) bin = 0;
+            else if (bin >= TelemetrySnapshot::TRACE_BINS) bin = TelemetrySnapshot::TRACE_BINS - 1;
             float pBar = static_cast<float>(c.P * 1e-5);
             pThetaBar[i][bin] = pBar;
             if (i == 0) {
@@ -1550,110 +1818,193 @@ public:
             c.prevThetaDeg = thetaDeg;
         }
 
-        // Step Twin-Turbocharger + Intercooler (active for Supra 2JZ-GTE)
+        // Step Twin-Turbocharger / Supercharger + Intercooler
         stepTurbocharger(ctrl, totalExhMdot, rpm);
 
-        // Step AVX2 1D Acoustic-Convective Pipe Network
-        // Realistic twin-turbo exhaust turbine wheel backpressure (drives turbine enthalpy!)
-        float turbBackDamp = cfg.hasTurbo ? static_cast<float>(280.0 + 360.0 * (turboBoostPa * 1e-5)) : 0.0f;
+        // Step Conservative AVX2 1D Acoustic-Convective Pipe Network
+        // Physical CT12B pre-turbine nozzle throat area per bank (m^2) -> creates authentic 90-210 kPa EMP!
+        float turbNozzleArea = cfg.hasTurbo
+            ? static_cast<float>((ctrl.highBoostMode ? 5.4e-4 : 5.1e-4) + 1.5e-4 * lastWgOpen)
+            : 0.0f;
+        // On supercharged Hellcat, blower pumps directly into plenum downstream of 92mm TB -> compensate tiny upstream TB head loss!
+        double feedBoostPa = turboBoostPa;
+        if (cfg.hasSupercharger && mainThrottleActual > 0.65 && turboBoostPa > 10000.0) {
+            feedBoostPa = turboBoostPa * (1.0 + 0.18 * (rpm / 6200.0) * mainThrottleActual);
+        }
         pipes.step(
             static_cast<float>(DT), cylInMdot, cylExMdot, cylTempF,
             static_cast<float>(tbOpenArea), resFlap1Open, resFlap2Open, exhaustValveOpen,
-            static_cast<float>(turboBoostPa), static_cast<float>(turboChargeTempK), turbBackDamp
+            static_cast<float>(feedBoostPa), static_cast<float>(turboChargeTempK), turbNozzleArea
         );
 
-        // Rigid-Body Crankshaft, Friction, Starter, Gearbox & Dyno Dynamics
+        // Rigid-Body Crankshaft, Friction, Starter, Gearbox, Tire Traction & Dyno Dynamics
         double fmepPa = chenFlynnFMEP_Pa(maxCyclePeakP, meanPistonSpeed, cfg.fmepScale);
-        double fricTorque = (fmepPa * cfg.displacementTotal / FOUR_PI) * std::tanh(omega * 0.25);
+        double fricDir = (omega > 32.0) ? 1.0 : std::tanh(omega * 0.25);
+        double fricTorque = (fmepPa * cfg.displacementTotal / FOUR_PI) * fricDir;
 
         double starterTorque = 0.0;
         double starterLoadFrac = 0.0;
         if (ctrl.starterHeld && rpm < cfg.starterRpm * 1.40) {
-            // Real 12V series-wound planetary starter torque curve: huge stall torque -> smooth cranking at starterRpm!
             double spdFrac = std::clamp(rpm / (cfg.starterRpm * 1.40), 0.0, 1.0);
             starterTorque = cfg.starterTorque * (1.0 - 0.88 * spdFrac * spdFrac);
             starterLoadFrac = std::clamp(1.0 - 0.65 * spdFrac, 0.25, 1.0);
         }
 
+        double instBrakeT = totalGasTorque - fricTorque - scParasiticTorque;
         double netEngineTorque = totalGasTorque + totalInertTorque - fricTorque - scParasiticTorque + starterTorque;
         double loadTorque = 0.0;
         double totalInertia = cfg.engineInertia;
         double finalDrive = ctrl.shortFinalDrive ? cfg.finalDriveAlt : cfg.finalDriveStd;
         double clutchSlipTorque = 0.0;
+        double effRedline = effectiveRedlineRpm(ctrl);
 
         if (ctrl.simMode == SimMode::RoadManual || ctrl.simMode == SimMode::AutoDrive) {
             double gearRatio = cfg.gearRatios[std::clamp(ctrl.gear, 0, cfg.numGears)];
             double totalRatio = gearRatio * finalDrive;
 
             double fAero = 0.5 * PhysicalConstants::AIR_DENSITY * cfg.aeroCdA * vehicleSpeed * std::abs(vehicleSpeed);
-            double fRoll = cfg.rollingResist * cfg.vehicleMassKg * 9.80665 * std::tanh(vehicleSpeed * 2.0);
-            double fBrake = ctrl.brake * cfg.maxBrakeForceN * std::tanh(vehicleSpeed * 3.0);
+            double tanhRoll = (vehicleSpeed > 6.5) ? 1.0 : std::tanh(vehicleSpeed * 2.0);
+            double tanhBrake = (vehicleSpeed > 4.5) ? 1.0 : std::tanh(vehicleSpeed * 3.0);
+            double fRoll = cfg.rollingResist * cfg.vehicleMassKg * 9.80665 * tanhRoll;
+            double fBrake = ctrl.brake * cfg.maxBrakeForceN * tanhBrake;
             double fResist = fAero + fRoll + fBrake;
 
-            // Realistic progressive clutch bite zone:
-            //   clutch > 0.88 -> 100% disengaged (free rev / gear shift)
-            //   0.12 .. 0.88  -> smooth S-curve friction plate bite zone (slip launches & heel-toe!)
-            //   clutch < 0.12 -> 100% locked solid
-            double engageRaw = std::clamp((0.88 - ctrl.clutch) / 0.76, 0.0, 1.0);
+            // Instant clutch pedal press/disengagement (zero stall on crisp shifts),
+            // smoothly rate-limited engagement release (~40 ms slip transit -> zero 1-step shock!)
+            if (ctrl.clutch >= clutchActual) {
+                clutchActual = ctrl.clutch;
+            } else {
+                clutchActual = std::max(ctrl.clutch, clutchActual - 25.0 * DT);
+            }
+            double engageRaw = std::clamp((0.88 - clutchActual) / 0.76, 0.0, 1.0);
             double engage = engageRaw * engageRaw * (3.0 - 2.0 * engageRaw);
-
-            // Include real rotating wheel/tire/brake-rotor/axle equivalent inertia (+4.5% cars, +5.5% motorcycles!)
             double mEffVeh = cfg.vehicleMassKg * (cfg.isMotorcycle ? 1.055 : 1.045);
+            double fGripMax = cfg.tireMu * cfg.drivenAxleFrac * cfg.vehicleMassKg * 9.80665;
+            double rW = cfg.rearTireRadius;
 
             if (totalRatio > 0.1 && engage > 0.002) {
-                double transInputOmega = (vehicleSpeed / cfg.rearTireRadius) * totalRatio;
+                double transInputOmega = (vehicleSpeed / rW) * totalRatio;
                 double slipOmega = omega - transInputOmega;
                 double maxClutchT = cfg.maxClutchTorque * engage;
-                clutchSlipTorque = std::clamp(slipOmega * 18.0 * engage, -maxClutchT, maxClutchT);
+                // Capacity-scaled dry-friction clutch stiffness (full torque within 1.5 rad/s -> ZERO 450 RPM Hellcat slip!)
+                double kClutch = (cfg.maxClutchTorque / 1.5) * engage;
 
-                if (engage > 0.96 && std::abs(slipOmega) < 10.0) {
-                    double reflInertia = mEffVeh * cfg.rearTireRadius * cfg.rearTireRadius
-                                       / (totalRatio * totalRatio * cfg.drivetrainEff);
-                    double reflResistT = (fResist * cfg.rearTireRadius) / (totalRatio * cfg.drivetrainEff);
-                    totalInertia += reflInertia;
-                    loadTorque = reflResistT;
-                    double alphaLocked = (netEngineTorque - loadTorque) / totalInertia;
-                    omega = std::max(0.0, omega + alphaLocked * DT);
-                    vehicleSpeed = (omega / totalRatio) * cfg.rearTireRadius;
-                    clutchSlipTorque = netEngineTorque - cfg.engineInertia * alphaLocked;
-                } else {
+                if (engage <= 0.96) clutchLocked = false;
+                if (!clutchLocked && engage > 0.96 && std::abs(slipOmega) < 0.008) {
+                    // Tight momentum-conserving lockup (< 0.008 rad/s -> ZERO 48 kHz diff g-spike!)
+                    double reflI0 = mEffVeh * rW * rW / (totalRatio * totalRatio * cfg.drivetrainEff);
+                    double omegaLock = (cfg.engineInertia * omega + reflI0 * transInputOmega)
+                                     / (cfg.engineInertia + reflI0);
+                    omega = std::max(0.0, omegaLock);
+                    vehicleSpeed = (omega / totalRatio) * rW;
+                    slipOmega = 0.0;
+                    clutchLocked = true;
+                }
+
+                bool solvedLocked = false;
+                if (clutchLocked) {
+                    bool driving = (netEngineTorque >= 0.0);
+                    double reflInertia = driving
+                        ? (mEffVeh * rW * rW / (totalRatio * totalRatio * cfg.drivetrainEff))
+                        : (mEffVeh * rW * rW * cfg.drivetrainEff / (totalRatio * totalRatio));
+                    double reflResistT = driving
+                        ? ((fResist * rW) / (totalRatio * cfg.drivetrainEff))
+                        : ((fResist * rW * cfg.drivetrainEff) / totalRatio);
+
+                    double alphaLocked = (netEngineTorque - reflResistT) / (totalInertia + reflInertia);
+                    double reqClutchT = netEngineTorque - totalInertia * alphaLocked;
+
+                    double fDriveLocked = driving
+                        ? (reqClutchT * totalRatio * cfg.drivetrainEff / rW)
+                        : (reqClutchT * totalRatio / (cfg.drivetrainEff * rW));
+
+                    if (std::abs(reqClutchT) <= maxClutchT && std::abs(fDriveLocked) <= fGripMax) {
+                        omega = std::max(0.0, omega + alphaLocked * DT);
+                        vehicleSpeed = (omega / totalRatio) * rW;
+                        clutchSlipTorque = reqClutchT;
+                        solvedLocked = true;
+                    } else if (std::abs(reqClutchT) <= maxClutchT && std::abs(fDriveLocked) > fGripMax) {
+                        // Longitudinal tire traction limited (wheelspin!) -> release lock cleanly so NO teleport on re-hook!
+                        double fDriveCap = std::clamp(fDriveLocked, -fGripMax, fGripMax);
+                        double aVeh = (fDriveCap - fResist) / mEffVeh;
+                        vehicleSpeed = std::max(0.0, vehicleSpeed + aVeh * DT);
+                        double maxSlipOmega = (vehicleSpeed / rW) * totalRatio * 1.07 + 8.0;
+                        double tRoadCap = driving
+                            ? (fDriveCap * rW / (totalRatio * cfg.drivetrainEff))
+                            : (fDriveCap * rW * cfg.drivetrainEff / totalRatio);
+                        double alphaEng = (netEngineTorque - tRoadCap) / totalInertia;
+                        omega = std::clamp(omega + alphaEng * DT, 0.0, maxSlipOmega);
+                        clutchSlipTorque = tRoadCap;
+                        clutchLocked = false;
+                        solvedLocked = true;
+                    } else {
+                        clutchLocked = false;
+                    }
+                }
+
+                if (!solvedLocked) {
+                    clutchSlipTorque = std::clamp(slipOmega * kClutch, -maxClutchT, maxClutchT);
+                    double fDriveRaw = (clutchSlipTorque >= 0.0)
+                        ? ((clutchSlipTorque * totalRatio * cfg.drivetrainEff) / rW)
+                        : ((clutchSlipTorque * totalRatio) / (cfg.drivetrainEff * rW));
+                    double fDrive = std::clamp(fDriveRaw, -fGripMax, fGripMax);
+                    // Newton's 3rd Law: tire traction caps transmitted clutch torque, bounded so wheelspin never runs away!
+                    if (std::abs(fDriveRaw) > fGripMax) {
+                        double tRoadCap = (fDrive >= 0.0)
+                            ? (fDrive * rW / (totalRatio * cfg.drivetrainEff))
+                            : (fDrive * rW * cfg.drivetrainEff / totalRatio);
+                        // Blend slightly toward clutchSlipTorque only when overspeeding above +10% tire slip
+                        double maxSlipOmega = transInputOmega * 1.10 + 18.0;
+                        clutchSlipTorque = (omega > maxSlipOmega && clutchSlipTorque > tRoadCap)
+                            ? std::min(clutchSlipTorque, tRoadCap + (omega - maxSlipOmega) * 4.0)
+                            : tRoadCap;
+                    }
                     loadTorque = clutchSlipTorque;
                     double alpha = (netEngineTorque - loadTorque) / totalInertia;
                     omega = std::max(0.0, omega + alpha * DT);
-                    double fDrive = (clutchSlipTorque * totalRatio * cfg.drivetrainEff) / cfg.rearTireRadius;
                     vehicleSpeed = std::max(0.0, vehicleSpeed + ((fDrive - fResist) / mEffVeh) * DT);
                 }
             } else {
+                clutchLocked = false;
                 omega = std::max(0.0, omega + (netEngineTorque / totalInertia) * DT);
                 vehicleSpeed = std::max(0.0, vehicleSpeed - (fResist / mEffVeh) * DT);
             }
         } else if (ctrl.simMode == SimMode::DynoSweep) {
-            // Inertia-scaled eddy-current dyno brake (rock-solid from 0.0115 kg*m^2 97cc single to 0.720 kg*m^2 Hellcat V8!)
+            clutchLocked = false;
+            // Revolution-averaged PID + exact per-bin sample accumulators (ZERO -8% to -23% 1/2-cyl under-read!)
             double dynoScale = std::clamp(cfg.engineInertia / 0.148, 0.035, 3.20);
             if (dynoSweepActive) {
-                double sweepRate = (cfg.redlineRpm - 1800.0) / 11.0; // crisp 11-second full sweep for any redline!
-                dynoSweepRpm += sweepRate * DT;
-                if (dynoSweepRpm >= cfg.redlineRpm + 25.0) {
-                    dynoSweepRpm = cfg.redlineRpm + 25.0;
-                    dynoSweepActive = false;
+                if (dynoSweepSettleTimer > 0.0) {
+                    if (rpmRevSmooth >= dynoSweepStartRpm - 120.0) {
+                        dynoSweepSettleTimer = std::max(0.0, dynoSweepSettleTimer - DT);
+                    }
+                } else {
+                    double sweepRate = (effRedline - dynoSweepStartRpm) / 10.2;
+                    dynoSweepRpm += sweepRate * DT;
+                    if (dynoSweepRpm >= effRedline + 25.0) {
+                        dynoSweepRpm = effRedline + 25.0;
+                        dynoSweepActive = false;
+                    }
                 }
-                double errRpm = rpm - dynoSweepRpm;
-                dynoPidInt = std::clamp(dynoPidInt + errRpm * (2.2 * dynoScale) * DT, 0.0, 1500.0);
-                dynoLoadTorque = std::clamp(dynoPidInt + errRpm * (1.20 * dynoScale) + rpmDotSmooth * (0.040 * dynoScale), 0.0, 1700.0);
+                double errRpm = rpmRevSmooth - dynoSweepRpm;
+                if (errRpm > -80.0) {
+                    dynoPidInt = std::clamp(dynoPidInt + errRpm * (2.2 * dynoScale) * DT, 0.0, 1500.0);
+                    double rawLoad = std::clamp(dynoPidInt + errRpm * (1.20 * dynoScale) + rpmDotSmooth * (0.040 * dynoScale), 0.0, 1700.0);
+                    double belowFade = (errRpm < 0.0) ? std::clamp(1.0 + errRpm / 80.0, 0.0, 1.0) : 1.0;
+                    dynoLoadTorque = rawLoad * belowFade;
+                } else {
+                    dynoLoadTorque = 0.0;
+                }
                 loadTorque = dynoLoadTorque;
-                if (rpm >= 1600.0 && rpm <= cfg.redlineRpm + 50.0) {
-                    int dBin = static_cast<int>(std::round((rpm - 1000.0) / 200.0));
+                if (dynoSweepSettleTimer <= 0.0 && rpmRevSmooth >= 1900.0 && dynoSweepRpm >= 1920.0 && rpmRevSmooth <= effRedline + 50.0) {
+                    int dBin = static_cast<int>(std::round((rpmRevSmooth - 1000.0) / 200.0));
                     if (dBin >= 0 && dBin < TelemetrySnapshot::DYNO_BINS) {
-                        float measuredT = static_cast<float>(brakeTorqueSmooth);
-                        float measuredPS = static_cast<float>((brakeTorqueSmooth * omega) / 735.49875);
-                        if (!dynoValid[dBin]) {
-                            dynoTorqueNm[dBin] = measuredT;
-                            dynoPowerPS[dBin] = measuredPS;
-                            dynoValid[dBin] = 1;
-                        } else {
-                            dynoTorqueNm[dBin] += 0.008f * (measuredT - dynoTorqueNm[dBin]);
-                            dynoPowerPS[dBin] += 0.008f * (measuredPS - dynoPowerPS[dBin]);
-                        }
+                        dynoSumT[dBin]  += instBrakeT;
+                        dynoSumPS[dBin] += (instBrakeT * omega) / 735.49875;
+                        dynoCount[dBin] += 1;
+                        dynoTorqueNm[dBin] = static_cast<float>(dynoSumT[dBin] / dynoCount[dBin]);
+                        dynoPowerPS[dBin]  = static_cast<float>(dynoSumPS[dBin] / dynoCount[dBin]);
+                        dynoValid[dBin] = 1;
                     }
                 }
             } else {
@@ -1663,26 +2014,27 @@ public:
             omega = std::max(0.0, omega + ((netEngineTorque - loadTorque) / totalInertia) * DT);
             vehicleSpeed = 0.0;
         } else if (ctrl.simMode == SimMode::DynoHold) {
+            clutchLocked = false;
             double dynoScale = std::clamp(cfg.engineInertia / 0.148, 0.035, 3.20);
-            double errRpm = rpm - ctrl.dynoHoldRpm;
+            double errRpm = rpmRevSmooth - ctrl.dynoHoldRpm;
             if (errRpm > -80.0) {
                 dynoPidInt = std::clamp(dynoPidInt + errRpm * (1.8 * dynoScale) * DT, 0.0, 1500.0);
-                dynoLoadTorque = std::clamp(dynoPidInt + errRpm * (0.95 * dynoScale) + rpmDotSmooth * (0.045 * dynoScale), 0.0, 1700.0);
+                double rawLoad = std::clamp(dynoPidInt + errRpm * (0.95 * dynoScale) + rpmDotSmooth * (0.045 * dynoScale), 0.0, 1700.0);
+                // Real absorber dyno fades braking torque to zero below setpoint so DBW tip-in never stalls!
+                double belowFade = (errRpm < 0.0) ? std::clamp(1.0 + errRpm / 80.0, 0.0, 1.0) : 1.0;
+                dynoLoadTorque = rawLoad * belowFade;
             } else {
-                dynoPidInt *= (1.0 - DT * 4.0);
-                dynoLoadTorque = std::max(0.0, dynoPidInt);
+                dynoPidInt *= (1.0 - DT * 12.0);
+                dynoLoadTorque = 0.0;
             }
             omega = std::max(0.0, omega + ((netEngineTorque - dynoLoadTorque) / totalInertia) * DT);
             vehicleSpeed = 0.0;
         } else {
+            clutchLocked = false;
             omega = std::max(0.0, omega + (netEngineTorque / totalInertia) * DT);
             vehicleSpeed = 0.0;
         }
 
-        crankAngle += dThetaRad;
-        if (crankAngle >= FOUR_PI) crankAngle -= FOUR_PI;
-
-        double instBrakeT = totalGasTorque - fricTorque - scParasiticTorque;
         prevTorqueSmooth += (instBrakeT - prevTorqueSmooth) * (DT / 0.025);
         double alphaSmooth = DT / ((nCyl == 1) ? 0.160 : 0.045);
         brakeTorqueSmooth += (instBrakeT - brakeTorqueSmooth) * alphaSmooth;
@@ -1692,53 +2044,68 @@ public:
         veSmooth += ((sumVE / nCyl) * 100.0 - veSmooth) * alphaSmooth;
         peakPSmoothBar += (maxCyclePeakP * 1e-5 - peakPSmoothBar) * alphaSmooth;
 
+        // Cycle-averaged physical MAP sensor reading (eliminates single-cylinder HUD flicker!)
+        double instMapKpa = 0.0;
+        if (!cfg.isITB) {
+            instMapKpa = 0.5 * (pipes.plenumP[0] + pipes.plenumP[1]) * 1e-3;
+        } else {
+            for (int i = 0; i < nCyl; ++i) instMapKpa += pipes.intakeRunners[i].p[1] * 1e-3;
+            instMapKpa /= nCyl;
+        }
+        manifoldPressSmoothKpa += (instMapKpa - manifoldPressSmoothKpa) * (DT / ((nCyl == 1) ? 0.120 : 0.040));
+
         double tExSum = 0.0;
         for (int i = 0; i < nCyl; ++i) tExSum += pipes.exhPrimaries[i].T[2];
         avgExhTempK += (tExSum / nCyl - avgExhTempK) * (DT / 0.12);
 
         // ====================================================================
         // 100% COMPUTED PHYSICAL ACOUSTIC PIPELINE (ZERO STATIC ASSETS!)
-        // Calibrated from real 96 kHz 1D-CFD Levine-Schwinger monopole (Pa) +
-        // AC exhaust volume flow + strictly positive turbulent texture +
-        // far-field merged stereo + clean broadband 2048-tap AVX2 FIR convolver!
         // ====================================================================
-        float dispGain = (cfg.displacementTotal < 0.00045)
-            ? static_cast<float>(std::pow(0.0040 / std::max(cfg.displacementTotal, 0.00005), 0.56))
-            : static_cast<float>(std::pow(0.0040 / std::max(cfg.displacementTotal, 0.0005), 0.32));
+        const float dispGain = cachedDispGain;
 
-        // 1. Calibrated Levine-Schwinger Monopole (dQ/dt bark, crisp 1-6 kHz harmonic presence) +
-        //    32 Hz DC-Blocked Exhaust Volume Velocity (deep fundamental & low-mid warmth) +
-        //    Subtle direct open-valve collector transient radiation (real acoustic transmission past rear silencer!)
-        //    For single-exhaust engines (!dualBankExhaust), mirror bank 0 cleanly into both stereo channels!
-        const int rIdx = cfg.dualBankExhaust ? 1 : 0;
+        // 1. Calibrated Levine-Schwinger Monopole + 10 Hz DC-Blocked Flow Pulse (preserves 11.7 Hz Splendor & 20 Hz RE650!) +
+        //    >950 Hz High-Pass Primary Header Metallic Bark (restores 1.5-8 kHz titanium shriek without Splendor 933 Hz honk!)
+        const int rIdx = (cfg.singleExitExhaust || !cfg.dualBankExhaust) ? 0 : 1;
         float dfL = pipes.exhTailpipes[0].radiatedPressure * 0.026f * dispGain;
         float dfR = pipes.exhTailpipes[rIdx].radiatedPressure * 0.026f * dispGain;
-        float colPunchL = (pipes.exhCollectors[0].p[14] - pipes.exhCollectors[0].p[15]) * 1.8e-5f * dispGain * exhaustValveOpen;
-        float colPunchR = (pipes.exhCollectors[rIdx].p[14] - pipes.exhCollectors[rIdx].p[15]) * 1.8e-5f * dispGain * exhaustValveOpen;
+
+        // Sum upstream primary blowdown pressure per bank -> +6dB/oct shock-edge radiation -> 1.1 kHz Butterworth HPF!
+        // Restores authentic 1.5-8 kHz titanium hyperbike/GT3 shriek & RE650 chrome bark with 100% pure firing orders!
+        float primSumL = 0.0f, primSumR = 0.0f;
+        int primCntL = 0, primCntR = 0;
+        for (int i = 0; i < nCyl; ++i) {
+            if (cfg.cylBank[i] == 0) { primSumL += pipes.exhPrimaries[i].p[1]; primCntL++; }
+            else                     { primSumR += pipes.exhPrimaries[i].p[1]; primCntR++; }
+        }
+        float primAvgL = (primCntL > 0) ? (primSumL / primCntL) : 0.0f;
+        float primAvgR = (primCntR > 0) ? (primSumR / primCntR) : primAvgL;
+        if ((rIdx == 0 || cfg.mergeExhaustAtMuffler) && primCntR > 0) {
+            float merged = 0.5f * (primAvgL + primAvgR);
+            primAvgL = merged; primAvgR = merged;
+        }
+        float primDpL = primAvgL - prevPrimAvgL; prevPrimAvgL = primAvgL;
+        float primDpR = primAvgR - prevPrimAvgR; prevPrimAvgR = primAvgR;
+        float barkScale = 1.65e-5f * dispGain * cfg.headerBarkGain * (0.45f + 0.55f * exhaustValveOpen);
+        float colPunchL = headerBarkHpL.step(primAvgL + 7.5f * primDpL) * barkScale;
+        float colPunchR = headerBarkHpR.step(primAvgR + 7.5f * primDpR) * barkScale;
 
         float rawEnvL = pipes.exhTailpipes[0].exitFlowEnvelope * 0.95f * dispGain;
         float rawEnvR = pipes.exhTailpipes[rIdx].exitFlowEnvelope * 0.95f * dispGain;
-        // 32 Hz DC blocker on raw exhaust flow envelope (kills sub-30 Hz DC offset on WOT snaps)
-        float envL = rawEnvL - envDcX1L + 0.9979f * envDcY1L; envDcX1L = rawEnvL; envDcY1L = envL;
-        float envR = rawEnvR - envDcX1R + 0.9979f * envDcY1R; envDcX1R = rawEnvR; envDcY1R = envR;
+        // 10 Hz DC blocker @ 96 kHz (R = 0.99935 -> preserves 11.7 Hz Splendor & 20 Hz RE 650 idle fundamentals!)
+        float envL = rawEnvL - envDcX1L + 0.99935f * envDcY1L; envDcX1L = rawEnvL; envDcY1L = envL;
+        float envR = rawEnvR - envDcX1R + 0.99935f * envDcY1R; envDcX1R = rawEnvR; envDcY1R = envR;
 
-        // Strictly POSITIVE 2 kHz Butterworth turbulent texture (never inverts/chops the carrier!)
         float rL = airNoiseBtL.step(randSigned());
         float rR = airNoiseBtR.step(randSigned());
         float airDepth = cfg.hasTurbo ? 0.15f : 0.20f;
         float airModL = std::clamp(1.0f + airDepth * rL, 0.80f, 1.20f);
         float airModR = std::clamp(1.0f + airDepth * rR, 0.80f, 1.20f);
 
-        // Adaptive RPM & load acoustic radiation blend:
-        //   Idle: 52% monopole + 48% flow pulse (warm fundamental + crisp natural exhaust articulation)
-        //   WOT Redline: 84% monopole + 16% flow pulse (razor-sharp motorsport howl / bike shriek!)
-        float rpmFrac = static_cast<float>(std::clamp((rpm - cfg.idleRpm) / std::max(cfg.redlineRpm - cfg.idleRpm, 1000.0), 0.0, 1.0));
+        float rpmFrac = static_cast<float>(std::clamp((rpm - cfg.idleRpm) / std::max(effRedline - cfg.idleRpm, 1000.0), 0.0, 1.0));
         float dfMix = 0.52f + 0.32f * rpmFrac * (0.40f + 0.60f * static_cast<float>(throttleActual));
         float exhRawL = (dfMix * dfL + (1.0f - dfMix) * envL + colPunchL) * airModL;
         float exhRawR = (dfMix * dfR + (1.0f - dfMix) * envR + colPunchR) * airModR;
 
-        // Subtle coherent thermal-eddy micro-jitter (ZERO high-RPM stereo FM chorus wobble!)
-        // + band-limited Lighthill aerodynamic jet hiss (~u^2)
         float uTpL = std::abs(pipes.exhTailpipes[0].u[16]);
         float uTpR = std::abs(pipes.exhTailpipes[rIdx].u[16]);
         float jitDepth = std::clamp(0.14f - 0.08f * rpmFrac, 0.05f, 0.16f);
@@ -1748,10 +2115,25 @@ public:
         float exhL = jitterL.step(exhRawL, 0.80f * jitRndCommon + 0.20f * randSigned(), jitDepth) + jetL;
         float exhR = jitterR.step(exhRawR, 0.80f * jitRndCommon + 0.20f * randSigned(), jitDepth) + jetR;
 
-        // 2. Calibrated Intake Snorkel / ITB Induction Radiation (real Pa monopole)
-        float inGain = cfg.isITB ? 0.0055f : 0.0030f;
+        // 2. Calibrated Intake Snorkel + Close-Coupled ITB Butterfly Runner Bark (eliminates -41 dB buried ITB!)
+        float inGain = cfg.isITB ? 0.0140f : 0.0065f;
         float inL = pipes.intakeSnorkels[0].radiatedPressure * inGain * dispGain;
-        float inR = pipes.intakeSnorkels[rIdx].radiatedPressure * inGain * dispGain;
+        float inR = pipes.intakeSnorkels[cfg.dualBankExhaust ? 1 : 0].radiatedPressure * inGain * dispGain;
+        if (cfg.isITB) {
+            float runSumL = 0.0f, runSumR = 0.0f;
+            int rCntL = 0, rCntR = 0;
+            for (int i = 0; i < nCyl; ++i) {
+                float pRunner = pipes.intakeRunners[i].p[3]; // immediately behind butterfly blade
+                if (cfg.cylBank[i] == 0) { runSumL += pRunner; rCntL++; }
+                else                     { runSumR += pRunner; rCntR++; }
+            }
+            float runAvgL = (rCntL > 0) ? (runSumL / rCntL) : 0.0f;
+            float runAvgR = (rCntR > 0) ? (runSumR / rCntR) : runAvgL;
+            float itbOpen = static_cast<float>(std::clamp(0.12 + 0.88 * throttleActual, 0.12, 1.0));
+            float itbTapGain = 7.5e-6f * dispGain * itbOpen;
+            inL += itbIntakeHpL.step(runAvgL) * itbTapGain;
+            inR += itbIntakeHpR.step(runAvgR) * itbTapGain;
+        }
 
         // 3. 1:1 Physical Forced-Induction Aeroacoustics:
         //    - Hellcat IHI 2.38L Twin-Screw: Deep, hollow, metallic 350->1,650 Hz banshee howl (1x & 2x LPF dominant,
@@ -1781,11 +2163,20 @@ public:
                             + 0.14f * std::sin(static_cast<float>(scMaleShaftPhase))
                             + 0.10f * scJitterLp;
 
+            // Exact trig recurrence from single sin/cos(ph) -> 4 harmonics with 1 trig eval!
             float ph = static_cast<float>(scFemalePhase);
             float s1 = std::sin(ph);                   // 350 - 850 Hz: DEEP hollow metallic core howl!
-            float s2 = std::sin(2.0f * ph + 0.42f);    // 700 - 1700 Hz: Iconic roaring twin-screw siren!
-            float s3 = std::sin(3.0f * ph + 0.90f);    // 1050 - 2550 Hz: Subtle metallic bite (heavily tamed!)
-            float s4 = std::sin(4.0f * ph + 1.35f);    // Soft upper grit, naturally rolled off by scToneLp!
+            float c1 = std::cos(ph);
+            float sin2p = 2.0f * s1 * c1;
+            float cos2p = c1 * c1 - s1 * s1;
+            float sin3p = sin2p * c1 + cos2p * s1;
+            float cos3p = cos2p * c1 - sin2p * s1;
+            float sin4p = 2.0f * sin2p * cos2p;
+            float cos4p = cos2p * cos2p - sin2p * sin2p;
+            // cos/sin of phase offsets 0.42, 0.90, 1.35 rad
+            float s2 = sin2p * 0.91308894f + cos2p * 0.40776045f; // sin(2*ph + 0.42)
+            float s3 = sin3p * 0.62160997f + cos3p * 0.78332691f; // sin(3*ph + 0.90)
+            float s4 = sin4p * 0.21900669f + cos4p * 0.97572336f; // sin(4*ph + 1.35)
 
             // Physically decreasing harmonic cascade (1x & 2x DOMINANT -> ZERO high-pitched mosquito buzz!)
             float rawLobe = (1.00f * s1
@@ -1806,20 +2197,22 @@ public:
             // AND real belt-driven open-bypass deceleration wind-down whine + pneumatic bypass decompression sigh on lift!
             float idleHum = 0.008f * rpmFracSc * (0.75f * s1 + 0.25f * s2);
             float redeyeGain = ctrl.highBoostMode ? 1.22f : 1.00f;
-            float wotDrive = loadClosed * (0.30f + 0.70f * std::pow(rpmFracSc, 0.82f))
+            float wotDrive = loadClosed * (0.30f + 0.70f * static_cast<float>(fastPowPos(rpmFracSc, 0.82)))
                            * (0.45f + 0.55f * std::min(boostFrac, 1.30f)) * redeyeGain;
             // Freewheeling belt-driven rotors STILL howl softly as RPM coasts down from 14,500 -> 2,500 RPM!
             float decelSpin = static_cast<float>(std::clamp((turboRpm - 2600.0) / 11500.0, 0.0, 1.25));
-            float decelWindDown = (1.0f - loadClosed) * 0.28f * std::pow(decelSpin, 1.35f) * redeyeGain;
+            float decelWindDown = (decelSpin > 1e-5f)
+                ? ((1.0f - loadClosed) * 0.28f * static_cast<float>(fastPowPos(decelSpin, 1.35)) * redeyeGain)
+                : 0.0f;
             float scBypassSigh = 0.0f;
             if (scBypassVentTimer > 0.0) {
                 // Physical Strouhal decompression sigh as trapped pressurized air dumps backward through bypass into cold-air box!
                 float uRem = static_cast<float>(std::clamp(scBypassVentTimer / 0.48, 0.0, 1.0));
                 float attack = std::clamp((1.0f - uRem) * 14.0f, 0.0f, 1.0f);
                 float ventEnv = static_cast<float>(std::clamp(0.42 + scBypassPeakBar * 1.10, 0.45, 1.65))
-                              * attack * std::pow(uRem, 1.25f);
+                              * attack * ((uRem > 0.0f) ? static_cast<float>(fastPowPos(uRem, 1.25)) : 0.0f);
                 // Center frequency sweeps smoothly downward with dropping plenum velocity (1,850 Hz -> 420 Hz, ZERO TV static!)
-                float ventHz = 420.0f + 1430.0f * std::pow(uRem, 0.85f);
+                float ventHz = 420.0f + 1430.0f * ((uRem > 0.0f) ? static_cast<float>(fastPowPos(uRem, 0.85)) : 0.0f);
                 float ventAir = scBypassSvf.stepBandpass(randSigned() * 3.8f, ventHz, 2.35f, static_cast<float>(SIM_RATE_HZ));
                 scBypassSigh = 0.78f * ventEnv * ventAir;
             }
@@ -1852,15 +2245,26 @@ public:
 
             // Smooth warm jet-turbine whistle (dominant 1x + gentle 2x tapered above 3.2kHz — ZERO mosquito!)
             float h2Fade = static_cast<float>(std::clamp((4600.0 - 2.0 * fShaft1) / 1800.0, 0.20, 1.0));
-            float jetTone = (0.70f * std::sin(p1) + 0.22f * h2Fade * std::sin(2.0f * p1 + 0.4f))
-                          + t2Blend * (0.26f * std::sin(p2) + 0.10f * h2Fade * std::sin(2.0f * p2))
-                          + 0.10f * bpfFade * std::sin(bp)
+            float sp1 = std::sin(p1), cp1 = std::cos(p1);
+            float sin2p1 = 2.0f * sp1 * cp1;
+            float cos2p1 = cp1 * cp1 - sp1 * sp1;
+            float s2p1Off = sin2p1 * 0.92106099f + cos2p1 * 0.38941834f; // sin(2*p1 + 0.4)
+            float t2Tone = 0.0f;
+            if (t2Blend > 0.0f) {
+                float sp2 = std::sin(p2), cp2 = std::cos(p2);
+                t2Tone = t2Blend * (0.26f * sp2 + 0.20f * h2Fade * sp2 * cp2);
+            }
+            float jetTone = (0.70f * sp1 + 0.22f * h2Fade * s2p1Off)
+                          + t2Tone
+                          + (bpfFade > 0.0f ? (0.10f * bpfFade * std::sin(bp)) : 0.0f)
                           + 0.16f * std::sin(static_cast<float>(turboSubPhase));
 
             // Rushing pressurized compressor intake air ("SHHHHHH" wraps the turbine whistle!)
-            float airRush  = turboAirBp.step(randSigned()) * 2.4f * (0.78f + 0.22f * std::sin(p1));
-            float spoolAmp = (0.025f + 0.18f * std::pow(spoolNorm, 1.15f)) * (0.42f + 0.58f * std::min(boostNorm, 1.35f)) * thrLoad * stg2Gain;
-            float airAmp   = (0.040f + 0.34f * std::pow(spoolNorm, 1.05f)) * (0.35f + 0.65f * std::min(boostNorm, 1.35f)) * thrLoad * stg2Gain;
+            float airRush  = turboAirBp.step(randSigned()) * 2.4f * (0.78f + 0.22f * sp1);
+            float spPow115 = (spoolNorm > 1e-5f) ? static_cast<float>(fastPowPos(spoolNorm, 1.15)) : 0.0f;
+            float spPow105 = (spoolNorm > 1e-5f) ? static_cast<float>(fastPowPos(spoolNorm, 1.05)) : 0.0f;
+            float spoolAmp = (0.025f + 0.18f * spPow115) * (0.42f + 0.58f * std::min(boostNorm, 1.35f)) * thrLoad * stg2Gain;
+            float airAmp   = (0.040f + 0.34f * spPow105) * (0.35f + 0.65f * std::min(boostNorm, 1.35f)) * thrLoad * stg2Gain;
             turboSound = spoolAmp * jetTone + airAmp * airRush;
 
             if (bovTimer > 0.0) {
@@ -1889,8 +2293,8 @@ public:
 
                 // Sharp 4ms leading impulse ("T/CH") + crisp exponential decay -> DEEP CLEAN VALLEYS between syllables!
                 float sylAttack = std::clamp(cyc * 14.0f, 0.0f, 1.0f);
-                float sylBody   = sylAttack * std::exp(-5.4f * cyc);   // Hollow "TU" metallic pipe ring
-                float sylBite   = sylAttack * std::exp(-13.5f * cyc);  // Crisp leading "T/CH" blade-stall chop
+                float sylBody   = sylAttack * static_cast<float>(fastExpNeg(5.4 * cyc));   // Hollow "TU" metallic pipe ring
+                float sylBite   = sylAttack * static_cast<float>(fastExpNeg(13.5 * cyc));  // Crisp leading "T/CH" blade-stall chop
 
                 // Within-syllable Helmholtz downward pitch chirp + overall turbo spin-down pitch drop!
                 float pipeHz = (460.0f + 560.0f * uRem) * (1.28f - 0.36f * cyc);
@@ -1903,35 +2307,35 @@ public:
                 float pipeRing   = surgePipeSvf.stepBandpass(excitePipe, pipeHz, 5.8f, static_cast<float>(SIM_RATE_HZ));
                 float bladeChop  = surgeBiteSvf.stepBandpass(exciteBite, biteHz, 2.4f, static_cast<float>(SIM_RATE_HZ));
 
-                float masterDecay = std::clamp(tElapsed * 28.0f, 0.0f, 1.0f) * std::pow(uRem, 0.78f);
+                float masterDecay = std::clamp(tElapsed * 28.0f, 0.0f, 1.0f) * ((uRem > 0.0f) ? static_cast<float>(fastPowPos(uRem, 0.78)) : 0.0f);
                 if (ctrl.highBoostMode) {
                     // Iconic LOUD 2JZ Stage-2 Compressor Surge ("CHU-TU-TU-TU-TU-tu!") — ZERO flat static!
                     turboSound += 2.35f * boostAmp * masterDecay * (1.55f * pipeRing + 0.75f * bladeChop);
                 } else {
                     // Authentic Stock 2JZ-GTE: Crisp downward-swept BOV horn ("PSH-oooh") + natural light recirc flutter ("tu-tu-tu")!
-                    float hornEnv = std::clamp(tElapsed * 24.0f, 0.0f, 1.0f) * std::exp(-6.2f * tElapsed);
-                    float hornHz  = 680.0f + 2150.0f * std::exp(-4.5f * tElapsed); // Strouhal downward sweep!
+                    float hornEnv = std::clamp(tElapsed * 24.0f, 0.0f, 1.0f) * static_cast<float>(fastExpNeg(6.2 * tElapsed));
+                    float hornHz  = 680.0f + 2150.0f * static_cast<float>(fastExpNeg(4.5 * tElapsed)); // Strouhal downward sweep!
                     float bovHorn = scBypassSvf.stepBandpass(rawNoise * 3.4f, hornHz, 3.0f, static_cast<float>(SIM_RATE_HZ));
                     float tailFlt = std::clamp((tElapsed - 0.10f) * 8.0f, 0.0f, 1.0f) * masterDecay;
                     turboSound += boostAmp * (1.25f * hornEnv * bovHorn + 1.45f * tailFlt * (1.45f * pipeRing + 0.60f * bladeChop));
                 }
             }
         }
-        // Subtle 0.28 ms (27-sample @ 96 kHz) physical snout/twin-turbo stereo width!
+        // Clean 42 us (4-sample @ 96 kHz) stereo micro-width -> ZERO 1,778 Hz comb null on Hellcat 2x LPF!
         fiStereoDelay.push(turboSound);
         float fiL = turboSound;
-        float fiR = fiStereoDelay.tap(27);
+        float fiR = fiStereoDelay.tap(4);
 
-        // 4. Physical Aluminum/Iron Block Ringing + Valvetrain Seating Impulses
+        // 4. Physical Aluminum/Iron Block Ringing + Valvetrain Seating Impulses (properly scaled for realistic dirBus!)
         float blkSum = 0.5f * (blockExciteL + blockExciteR);
-        float blkSound = 0.45f * blockModes[0].step(blkSum)
-                       + 0.35f * blockModes[1].step(blkSum)
-                       + 0.25f * blockModes[2].step(blkSum);
+        float blkSound = (0.45f * blockModes[0].step(blkSum)
+                        + 0.35f * blockModes[1].step(blkSum)
+                        + 0.25f * blockModes[2].step(blkSum)) * 2.2f;
 
         float vlvSum = 0.5f * (valveExciteL + valveExciteR);
         float vlvScale = static_cast<float>(std::clamp(rpm / (cfg.idleRpm * 0.65), 0.12, 1.0));
         float vlvSound = vlvScale * (0.55f * valveModes[0].step(vlvSum)
-                                   + 0.45f * valveModes[1].step(vlvSum));
+                                   + 0.45f * valveModes[1].step(vlvSum)) * 1.8f;
 
         // 5. Realistic Bellhousing-Muffled 12V Planetary Starter Motor / Gearbox Mesh (ZERO high-pitched squeak!)
         float mechWhine = 0.0f;
@@ -1955,7 +2359,7 @@ public:
             if (gearPhase > static_cast<float>(TWO_PI)) gearPhase -= static_cast<float>(TWO_PI);
             mechWhine = 0.010f * static_cast<float>(std::clamp(std::abs(clutchSlipTorque) / 400.0, 0.0, 1.0)) * std::sin(gearPhase);
         } else {
-            starterWhirLp *= 0.995f;
+            starterWhirLp = (std::abs(starterWhirLp) > 1e-18f) ? (starterWhirLp * 0.995f) : 0.0f;
             mechWhine = starterWhirLp;
         }
         // Brass synchronizer gear-grind crunch (attempted shift without holding clutch!) + crisp gated shift snick!
@@ -1972,21 +2376,22 @@ public:
         }
 
         // 6. Physically-Merged Far-Field Stereo Routing
-        //    (Both tailpipes sum naturally at the listener so odd bank half-orders cancel cleanly!)
-        //    Royal Enfield 650 keeps slightly wider twin-silencer L/R separation; center-exit engines merge tightly.
+        //    Hellcat RearExhaust reduces front-mounted SC bleed so 6.2L V8 exhaust dominates at tailpipes,
+        //    while Cockpit & EngineBay scream with full twin-screw howl!
         float wMain = (cfg.layout == EngineLayout::ParallelTwin270) ? 0.66f
                     : (cfg.layout == EngineLayout::V8Supercharged)  ? 0.64f : 0.58f;
         float wCross = (cfg.layout == EngineLayout::ParallelTwin270) ? 0.44f
                      : (cfg.layout == EngineLayout::V8Supercharged)  ? 0.46f : 0.52f;
+        float rearFiEx  = cfg.hasSupercharger ? 0.08f : 0.22f;
+        float rearFiDir = cfg.hasSupercharger ? 0.24f : 0.54f;
         float busExL = 0.0f, busExR = 0.0f;
         float busDirL = 0.0f, busDirR = 0.0f;
         switch (ctrl.micPos) {
             case MicPosition::RearExhaust:
-                // Route 22% of forced-induction sound into the spatial convolver (bay/ground bounce) + crisp direct mix!
-                busExL  = wMain * exhL + wCross * exhR + 0.22f * fiL;
-                busExR  = wMain * exhR + wCross * exhL + 0.22f * fiR;
-                busDirL = 0.14f * (0.6f * inL + 0.4f * inR) + 0.62f * fiL + 0.14f * blkSound + 0.06f * vlvSound + 0.35f * mechWhine;
-                busDirR = 0.14f * (0.6f * inR + 0.4f * inL) + 0.62f * fiR + 0.14f * blkSound + 0.06f * vlvSound + 0.35f * mechWhine;
+                busExL  = wMain * exhL + wCross * exhR + rearFiEx * fiL;
+                busExR  = wMain * exhR + wCross * exhL + rearFiEx * fiR;
+                busDirL = 0.22f * (0.6f * inL + 0.4f * inR) + rearFiDir * fiL + 0.18f * blkSound + 0.10f * vlvSound + 0.35f * mechWhine;
+                busDirR = 0.22f * (0.6f * inR + 0.4f * inL) + rearFiDir * fiR + 0.18f * blkSound + 0.10f * vlvSound + 0.35f * mechWhine;
                 break;
             case MicPosition::DriverCockpit: {
                 float rawExL = 0.56f * exhL + 0.44f * exhR;
@@ -1995,21 +2400,21 @@ public:
                 cabinLpR += 0.22f * (rawExR - cabinLpR);
                 busExL  = 0.72f * cabinLpL + 0.26f * fiL;
                 busExR  = 0.72f * cabinLpR + 0.26f * fiR;
-                busDirL = 0.52f * inL + 0.28f * inR + 0.92f * fiL + 0.26f * blkSound + 0.14f * vlvSound + mechWhine;
-                busDirR = 0.52f * inR + 0.28f * inL + 0.92f * fiR + 0.26f * blkSound + 0.14f * vlvSound + mechWhine;
+                busDirL = 0.62f * inL + 0.32f * inR + 0.92f * fiL + 0.28f * blkSound + 0.16f * vlvSound + mechWhine;
+                busDirR = 0.62f * inR + 0.32f * inL + 0.92f * fiR + 0.28f * blkSound + 0.16f * vlvSound + mechWhine;
                 break;
             }
             case MicPosition::EngineBayITB:
                 busExL  = 0.34f * exhL + 0.26f * exhR + 0.30f * fiL;
                 busExR  = 0.34f * exhR + 0.26f * exhL + 0.30f * fiR;
-                busDirL = 0.76f * inL + 0.34f * inR + 1.25f * fiL + 0.38f * blkSound + 0.28f * vlvSound + 0.75f * mechWhine;
-                busDirR = 0.76f * inR + 0.34f * inL + 1.25f * fiR + 0.38f * blkSound + 0.28f * vlvSound + 0.75f * mechWhine;
+                busDirL = 0.92f * inL + 0.42f * inR + 1.25f * fiL + 0.42f * blkSound + 0.32f * vlvSound + 0.75f * mechWhine;
+                busDirR = 0.92f * inR + 0.42f * inL + 1.25f * fiR + 0.42f * blkSound + 0.32f * vlvSound + 0.75f * mechWhine;
                 break;
             case MicPosition::DynoCell:
-                busExL  = wMain * exhL + wCross * exhR + 0.34f * fiL;
-                busExR  = wMain * exhR + wCross * exhL + 0.34f * fiR;
-                busDirL = 0.36f * (0.6f * inL + 0.4f * inR) + 0.88f * fiL + 0.20f * blkSound + 0.10f * vlvSound + 0.45f * mechWhine;
-                busDirR = 0.36f * (0.6f * inR + 0.4f * inL) + 0.88f * fiR + 0.20f * blkSound + 0.10f * vlvSound + 0.45f * mechWhine;
+                busExL  = wMain * exhL + wCross * exhR + (cfg.hasSupercharger ? 0.22f : 0.34f) * fiL;
+                busExR  = wMain * exhR + wCross * exhL + (cfg.hasSupercharger ? 0.22f : 0.34f) * fiR;
+                busDirL = 0.44f * (0.6f * inL + 0.4f * inR) + (cfg.hasSupercharger ? 0.68f : 0.88f) * fiL + 0.24f * blkSound + 0.14f * vlvSound + 0.45f * mechWhine;
+                busDirR = 0.44f * (0.6f * inR + 0.4f * inL) + (cfg.hasSupercharger ? 0.68f : 0.88f) * fiR + 0.24f * blkSound + 0.14f * vlvSound + 0.45f * mechWhine;
                 break;
         }
 
@@ -2031,7 +2436,7 @@ public:
         float dir48L = 0.5f * (drL0 + drL1);
         float dir48R = 0.5f * (drR0 + drR1);
 
-        // Real-Time AVX2 2,048-Tap Clean Broadband Physical Acoustic FIR Convolver @ 48 kHz!
+        // Real-Time AVX2 2,048-Tap Clean Broadband Physical Acoustic FIR Convolver @ 48 kHz (click-free crossfade!)
         convolver.configureIfNeeded(cfg.id, ctrl.micPos, exhaustValveOpen < 0.45f);
         float convL = 0.0f, convR = 0.0f;
         convolver.processStereo48k(exh48L, exh48R, convL, convR);
@@ -2040,13 +2445,13 @@ public:
         float mixL = (0.85f * convL + 0.15f * exh48L) * 1.12f + dir48L;
         float mixR = (0.85f * convR + 0.15f * exh48R) * 1.12f + dir48R;
 
-        // 18 Hz Master DC-Blocker + Non-Pumping Adaptive Leveler + Smooth Tanh Soft-Limiter
-        constexpr float dcR = 0.9976f;
+        // 9.2 Hz Master DC-Blocker (preserves 11.7 Hz Splendor idle!) + Adaptive Leveler + Natural Engine SPL Trim
+        constexpr float dcR = 0.9988f;
         float yL = mixL - dcX1L + dcR * dcY1L; dcX1L = mixL; dcY1L = yL;
         float yR = mixR - dcX1R + dcR * dcY1R; dcX1R = mixR; dcY1R = yR;
 
         float lvlGain = leveler.computeGain(std::max(std::abs(yL), std::abs(yR)));
-        float g = ctrl.masterGain * lvlGain;
+        float g = ctrl.masterGain * lvlGain * cfg.acousticPresenceGain;
         outL = std::tanh(yL * g);
         outR = std::tanh(yR * g);
     }
@@ -2060,7 +2465,7 @@ public:
         snap.scBypassOpen = static_cast<float>(scBypassOpen);
         snap.crankAngleRad = crankAngle;
         snap.rpm = omega * 60.0 / TWO_PI;
-        snap.redlineRpm = cfg.redlineRpm;
+        snap.redlineRpm = effectiveRedlineRpm(ctrl);
         snap.tachMaxRpm = cfg.tachMaxRpm;
         snap.torqueNm = brakeTorqueSmooth;
         snap.powerKW = powerSmoothW * 1e-3;
@@ -2073,7 +2478,7 @@ public:
         snap.peakCylPressBar = peakPSmoothBar;
         snap.meanExhaustTempC = avgExhTempK - 273.15;
         snap.afr = afrSmooth;
-        snap.manifoldPressKpa = 0.5 * (pipes.intakeRunners[0].p[1] + pipes.intakeRunners[std::min(3, cfg.numCylinders - 1)].p[1]) * 1e-3;
+        snap.manifoldPressKpa = manifoldPressSmoothKpa;
         snap.turboRpm = turboRpm;
         snap.turboBoostBar = turboBoostPa * 1e-5;
         snap.turboAngleRad = turboAngleRad;

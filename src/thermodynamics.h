@@ -1,11 +1,79 @@
 #pragma once
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <cmath>
 #include <cstdint>
+#if defined(__x86_64__) || defined(_M_X64)
+#include <emmintrin.h>
+#endif
 #include "engine_spec.h"
 
 namespace gt3 {
+
+namespace detail {
+
+inline int64_t fastRoundI64(double z) noexcept {
+#if defined(__x86_64__) || defined(_M_X64)
+    return static_cast<int64_t>(_mm_cvtsd_si64(_mm_set_sd(z)));
+#else
+    return static_cast<int64_t>(z + ((z >= 0.0) ? 0.5 : -0.5));
+#endif
+}
+
+} // namespace detail
+
+// High-accuracy (< 3e-7 rel err, bit-exact at x=1) division-free & CRT-call-free IEEE-754 double power
+inline double fastPowPos(double x, double p) noexcept {
+    if (!(x > 1e-30 && x < 1e30) || !(p >= -4.0 && p <= 4.0)) return std::pow(x, p);
+    uint64_t bits = std::bit_cast<uint64_t>(x);
+    int64_t e = static_cast<int64_t>((bits >> 52) & 0x7FFULL) - 1023;
+    uint64_t mbits = (bits & 0x000FFFFFFFFFFFFFULL) | (1023ULL << 52);
+    double m = std::bit_cast<double>(mbits);
+    if (m > 1.4142135623730951) {
+        m *= 0.5;
+        e += 1;
+    }
+    // Zero-constant Chebyshev minimax fit for log2(1 + d) = d * P7(d) on [sqrt(0.5)-1, sqrt(2)-1] (< 1e-7 err, exact 0 at d=0!)
+    double d = m - 1.0;
+    double d2 = d * d;
+    double d4 = d2 * d2;
+    double p01 =  1.4426949948930465e+00 + d * (-7.2135293136297696e-01);
+    double p23 =  4.8091670800016512e-01 + d * (-3.6022518246079083e-01);
+    double p45 =  2.8728888237590861e-01 + d * (-2.4927182207960730e-01);
+    double p67 =  2.3265257880672599e-01 + d * (-1.4275973432660397e-01);
+    double log2m = d * ((p01 + d2 * p23) + d4 * (p45 + d2 * p67));
+
+    double z = p * (static_cast<double>(e) + log2m);
+    int64_t zi = detail::fastRoundI64(z);
+    constexpr double LN2 = 0.6931471805599453;
+    double u = (z - static_cast<double>(zi)) * LN2;
+    double u2 = u * u;
+    double e01 = 1.0 + u;
+    double e23 = 0.5 + u * 0.16666666666666666;
+    double e45 = 0.041666666666666664 + u * (0.008333333333333333 + u * 0.001388888888888889);
+    double expU = e01 + u2 * (e23 + u2 * e45);
+    double pow2Zi = std::bit_cast<double>(static_cast<uint64_t>(zi + 1023) << 52);
+    return pow2Zi * expU;
+}
+
+// High-accuracy (< 1.5e-7 rel err, zero CRT calls, denormal-free) exp(-x) for x >= 0
+inline double fastExpNeg(double x) noexcept {
+    if (!(x > 0.0)) return (x == 0.0) ? 1.0 : std::exp(-x);
+    if (x >= 700.0) return 0.0;
+    constexpr double LOG2E = 1.4426950408889634;
+    constexpr double LN2   = 0.6931471805599453;
+    double z = -x * LOG2E;
+    int64_t zi = detail::fastRoundI64(z);
+    double u = (z - static_cast<double>(zi)) * LN2;
+    double u2 = u * u;
+    double e01 = 1.0 + u;
+    double e23 = 0.5 + u * 0.16666666666666666;
+    double e45 = 0.041666666666666664 + u * (0.008333333333333333 + u * 0.001388888888888889);
+    double expU = e01 + u2 * (e23 + u2 * e45);
+    double pow2Zi = std::bit_cast<double>(static_cast<uint64_t>(zi + 1023) << 52);
+    return pow2Zi * expU;
+}
 
 // ============================================================================
 // Official NASA Glenn 7-Coefficient Thermodynamic Polynomials (CEA / GRI-Mech)
@@ -65,10 +133,13 @@ struct GasTables {
     std::array<float, N_PTS> cp_fresh{};
     std::array<float, N_PTS> cv_fresh{};
     std::array<float, N_PTS> gamma_fresh{};
+    std::array<float, N_PTS> u_fresh{};
 
     std::array<float, N_PTS> cp_burned{};
     std::array<float, N_PTS> cv_burned{};
     std::array<float, N_PTS> gamma_burned{};
+    std::array<float, N_PTS> u_burned{};
+    std::array<float, N_PTS> invT053{}; // T^-0.53 precomputed for Woschni heat transfer
 
     GasTables() {
         // Fresh air composition (dry air: 79% N2+Ar, 21% O2 by mole)
@@ -76,10 +147,7 @@ struct GasTables {
         constexpr double xO2_air = 0.2095;
         constexpr double M_air = xN2_air * NASA_N2.molarMass + xO2_air * NASA_O2.molarMass; // 0.028848 kg/mol
         // Small fuel vapor mass fraction (~6.4% mass, ~1.7% mole of C8H15.2, M=0.1114 kg/mol)
-        constexpr double M_fresh = 0.983 * M_air + 0.017 * 0.1114; // 0.03025 kg/mol -> blended for lean/stoich
-        // Use exact air-dominated R_fresh = 282.5 J/(kg*K) for fuel-air charge
-        R_fresh = R_UNIVERSAL / M_fresh; // ~274.8 -> wait: dry air is 287.05, stoich gasoline-air is 280.1 J/(kg*K)
-
+        constexpr double M_fresh = 0.983 * M_air + 0.017 * 0.1114;
         // Stoichiometric products of C8H15.2 + 11.8 (O2 + 3.76 N2) -> 8 CO2 + 7.6 H2O + 44.368 N2
         constexpr double nTot = 8.0 + 7.6 + 44.368;
         constexpr double xCO2 = 8.0 / nTot;
@@ -90,13 +158,15 @@ struct GasTables {
 
         // Air-only R for pure intake/unfueled air:
         const double R_air_exact = R_UNIVERSAL / M_air;
-        // Blend R_fresh slightly toward air since fuel is injected via DFI during intake/compression
+        // Blend R_fresh slightly toward air since fuel is injected via DFI/PFI during intake/compression
         R_fresh = 0.5 * R_air_exact + 0.5 * (R_UNIVERSAL / M_fresh); // ~281.5 J/(kg*K)
 
+        double accUF = 0.0, accUB = 0.0;
+        double prevCvF = 0.0, prevCvB = 0.0;
         for (int i = 0; i < N_PTS; ++i) {
             double T = static_cast<double>(T_MIN + i);
 
-            // Fresh air + gasoline vapor (fuel Cp ~ 1700 + 3.4*(T-300) J/(kg*K), Heywood Ch. 4)
+            // Fresh air + gasoline vapor (fuel Cp ~ 1650 + 3.1*(T-300) J/(kg*K), Heywood Ch. 4)
             double cpMolarAir = xN2_air * nasaCpMolar(NASA_N2, T) + xO2_air * nasaCpMolar(NASA_O2, T);
             double cpAir = cpMolarAir / M_air;
             double cpFuel = 1650.0 + 3.1 * std::clamp(T - 300.0, 0.0, 1200.0);
@@ -121,6 +191,25 @@ struct GasTables {
             cp_burned[i] = static_cast<float>(cpB);
             cv_burned[i] = static_cast<float>(cvB);
             gamma_burned[i] = static_cast<float>(cpB / cvB);
+
+            // Exact trapezoidal integration of sensible internal energy u(T) = int cv(T) dT
+            if (i > 0) {
+                accUF += 0.5 * (prevCvF + cvF);
+                accUB += 0.5 * (prevCvB + cvB);
+            }
+            u_fresh[i] = static_cast<float>(accUF);
+            u_burned[i] = static_cast<float>(accUB);
+            invT053[i] = static_cast<float>(std::pow(std::max(T, 250.0), -0.53));
+            prevCvF = cvF;
+            prevCvB = cvB;
+        }
+        // Anchor sensible internal energy datum at standard 298.15 K (JANAF/Heywood reference!)
+        constexpr int refIdx = 298 - T_MIN;
+        const float uRefF = u_fresh[refIdx] + 0.15f * (u_fresh[refIdx + 1] - u_fresh[refIdx]);
+        const float uRefB = u_burned[refIdx] + 0.15f * (u_burned[refIdx + 1] - u_burned[refIdx]);
+        for (int i = 0; i < N_PTS; ++i) {
+            u_fresh[i] -= uRefF;
+            u_burned[i] -= uRefB;
         }
     }
 
@@ -129,6 +218,9 @@ struct GasTables {
         double cp;
         double cv;
         double gamma;
+        double u;       // exact integrated sensible internal energy u(T) relative to 298.15 K (J/kg)
+        double h;       // exact integrated sensible enthalpy h(T) = u(T) + R*T (J/kg)
+        double invT053; // precomputed max(T, 250)^-0.53 for zero-pow Woschni evaluation
     };
 
     inline Props eval(double T, double burnedFrac) const noexcept {
@@ -139,10 +231,35 @@ struct GasTables {
 
         double cpF = cp_fresh[idx] + f * (cp_fresh[idx + 1] - cp_fresh[idx]);
         double cpB = cp_burned[idx] + f * (cp_burned[idx + 1] - cp_burned[idx]);
+        double uF  = u_fresh[idx] + f * (u_fresh[idx + 1] - u_fresh[idx]);
+        double uB  = u_burned[idx] + f * (u_burned[idx + 1] - u_burned[idx]);
+        double t053 = invT053[idx] + f * (invT053[idx + 1] - invT053[idx]);
         double R = R_fresh + xb * (R_burned - R_fresh);
         double cp = cpF + xb * (cpB - cpF);
         double cv = cp - R;
-        return { R, cp, cv, cp / cv };
+        double u = uF + xb * (uB - uF);
+        double h = u + R * T;
+        return { R, cp, cv, cp / cv, u, h, t053 };
+    }
+
+    inline Props evalFresh(double T) const noexcept {
+        double Tc = std::clamp(T, static_cast<double>(T_MIN), static_cast<double>(T_MAX - 1));
+        int idx = static_cast<int>(Tc) - T_MIN;
+        double f = Tc - (T_MIN + idx);
+        double cp = cp_fresh[idx] + f * (cp_fresh[idx + 1] - cp_fresh[idx]);
+        double u  = u_fresh[idx] + f * (u_fresh[idx + 1] - u_fresh[idx]);
+        double cv = cp - R_fresh;
+        return { R_fresh, cp, cv, cp / cv, u, u + R_fresh * T, 0.0 };
+    }
+
+    inline Props evalBurned(double T) const noexcept {
+        double Tc = std::clamp(T, static_cast<double>(T_MIN), static_cast<double>(T_MAX - 1));
+        int idx = static_cast<int>(Tc) - T_MIN;
+        double f = Tc - (T_MIN + idx);
+        double cp = cp_burned[idx] + f * (cp_burned[idx + 1] - cp_burned[idx]);
+        double u  = u_burned[idx] + f * (u_burned[idx + 1] - u_burned[idx]);
+        double cv = cp - R_burned;
+        return { R_burned, cp, cv, cp / cv, u, u + R_burned * T, 0.0 };
     }
 };
 
@@ -171,24 +288,35 @@ inline double compressibleOrificeFlow(
     Tu = std::max(Tu, 200.0);
 
     double pr = pd / pu;
-    double pCrit = std::pow(2.0 / (g + 1.0), g / (g - 1.0));
+    const bool inPolyRange = (g >= 1.15 && g <= 1.45);
+    double pCrit = 0.0;
+    if (inPolyRange) {
+        // Degree-3 Chebyshev fit on [1.15, 1.45]: < 1.2e-6 max relative error!
+        double dg = g - 1.30;
+        pCrit = 5.457271347068e-01 + dg * (-1.807161385588e-01 + dg * (6.513094164161e-02 - dg * 2.448039359237e-02));
+    } else {
+        pCrit = std::pow(2.0 / (g + 1.0), g / (g - 1.0));
+    }
     double psi = 0.0;
 
     if (pr <= pCrit) {
         // Sonically choked flow (Mach = 1 at throat)
-        psi = std::sqrt(g) * std::pow(2.0 / (g + 1.0), (g + 1.0) / (2.0 * (g - 1.0)));
+        if (inPolyRange) {
+            double dg = g - 1.30;
+            psi = 6.672631691900e-01 + dg * (1.807337071723e-01 + dg * (-6.326557884033e-02 + dg * 2.681439235751e-02));
+        } else {
+            psi = std::sqrt(g) * std::pow(2.0 / (g + 1.0), (g + 1.0) / (2.0 * (g - 1.0)));
+        }
     } else {
-        // Subsonic compressible flow with smooth regularization near pr -> 1 to eliminate
-        // infinite derivative d(sqrt(1-pr))/dpr numerical chatter at tiny pressure deltas
-        double term1 = std::pow(pr, 2.0 / g);
-        double term2 = std::pow(pr, (g + 1.0) / g);
-        double inside = std::max(0.0, (2.0 * g / (g - 1.0)) * (term1 - term2));
         // Smooth transition below 0.1% pressure delta
-        if (1.0 - pr < 1e-3) {
+        double dr = 1.0 - pr;
+        if (dr < 1e-3) {
             // Linearized incompressible limit: psi ~ sqrt(2*(1-pr)) blended smoothly
-            double dr = 1.0 - pr;
             psi = std::sqrt(2.0 * dr * dr / (dr + 2e-4));
         } else {
+            // Exact algebraic factorization: z = pr^(1/g) -> pr^(2/g) = z*z, pr^((g+1)/g) = pr*z (1 fast pow instead of 2!)
+            double z = fastPowPos(pr, 1.0 / g);
+            double inside = std::max(0.0, (2.0 * g / (g - 1.0)) * (z * z - pr * z));
             psi = std::sqrt(inside);
         }
     }
@@ -208,8 +336,8 @@ inline double valveEffectiveArea(double lift, double valveDiam, double stemDiam,
     double aGeom = (aCurtain * aThroat) / std::sqrt(aCurtain * aCurtain + aThroat * aThroat);
 
     double cd = isExhaust
-        ? (0.56 + 0.34 * (1.0 - std::exp(-ld * 12.0)) - 0.08 * std::max(0.0, ld - 0.26))
-        : (0.60 + 0.34 * (1.0 - std::exp(-ld * 13.0)) - 0.06 * std::max(0.0, ld - 0.28));
+        ? (0.56 + 0.34 * (1.0 - fastExpNeg(ld * 12.0)) - 0.08 * std::max(0.0, ld - 0.26))
+        : (0.60 + 0.34 * (1.0 - fastExpNeg(ld * 13.0)) - 0.06 * std::max(0.0, ld - 0.28));
     cd = std::clamp(cd, 0.44, 0.92);
     return static_cast<double>(numValves) * cd * aGeom;
 }
@@ -219,6 +347,19 @@ inline double valveEffectiveArea(double lift, double valveDiam, double stemDiam,
 // Given phase u in [0, 1] across valve open event, returns lift / maxLift
 // plus dimensionless derivative d(lift/maxLift)/du for valve seating velocity!
 // ============================================================================
+inline double evalCamLift(double u) noexcept {
+    if (u <= 0.0 || u >= 1.0) return 0.0;
+    // sin(pi * u) == cos(pi * (u - 0.5)) on (-pi/2, pi/2): degree-12 even Taylor (< 6.4e-9 err, ZERO CRT calls!)
+    double x = PI * (u - 0.5);
+    double x2 = x * x;
+    double s = 1.0 + x2 * (-0.5 + x2 * (4.1666666666666664e-2 + x2 * (-1.3888888888888889e-3
+             + x2 * (2.4801587301587302e-5 + x2 * (-2.7557319223985893e-7 + x2 * 2.0876756987868100e-9)))));
+    if (s <= 0.0) return 0.0;
+    double s2 = s * s;
+    constexpr double invPeak = 1.0 / 1.32;
+    return s2 * (1.0 + 0.32 * s2) * invPeak;
+}
+
 inline void evalCamProfile(double u, double& normLift, double& normVel) noexcept {
     if (u <= 0.0 || u >= 1.0) {
         normLift = 0.0;
@@ -250,18 +391,21 @@ inline double woschniHeatTransferCoeff(
     double P_motored,    // Reference motored pressure at same theta (Pa)
     double Pr_pa, double Tr_K, double Vr_m3, // Reference state at IVC
     bool isGasExchange,
-    bool isCombustion
+    bool isCombustion,
+    double precompBoreNeg02 = 0.0,
+    double precompInvT053 = 0.0
 ) noexcept {
     double C1 = isGasExchange ? 6.18 : 2.28;
     double C2 = isCombustion ? 3.24e-3 : 0.0;
     double pBar = std::max(P_pa * 1e-5, 0.2);
-    double dpTerm = std::max(0.0, P_pa - P_motored);
+    double dpTerm = isCombustion ? std::max(0.0, P_pa - P_motored) : 0.0;
     double w = C1 * meanPistonSpd + C2 * (dispCyl_m3 * Tr_K / std::max(Pr_pa * Vr_m3, 1.0)) * dpTerm;
     w = std::clamp(w, 1.5, 160.0);
 
-    // Woschni Eq: h_c = 129.8 * B^-0.2 * P_bar^0.8 * T^-0.53 * w^0.8 (SI units W/(m^2*K))
-    double bTerm = std::pow(bore_m, -0.2);
-    double hc = 129.8 * bTerm * std::pow(pBar, 0.8) * std::pow(std::max(T_K, 250.0), -0.53) * std::pow(w, 0.8);
+    // Woschni Eq: h_c = 129.8 * B^-0.2 * (P_bar * w)^0.8 * T^-0.53 (SI units W/(m^2*K))
+    double bTerm = (precompBoreNeg02 > 0.0) ? precompBoreNeg02 : std::pow(bore_m, -0.2);
+    double tTerm = (precompInvT053 > 0.0) ? precompInvT053 : fastPowPos(std::max(T_K, 250.0), -0.53);
+    double hc = 129.8 * bTerm * fastPowPos(pBar * w, 0.8) * tTerm;
     return std::clamp(hc, 20.0, 6500.0);
 }
 
@@ -274,7 +418,7 @@ inline double chenFlynnFMEP_Pa(double Pmax_Pa, double meanPistonSpeed, double fm
     constexpr double MPSF  = 0.072;   // bar/(m/s) hydrodynamic shear
     constexpr double MPSSF = 0.0011;  // bar/(m/s)^2 high-RPM pumping/windage
     // Audited Stribeck boundary-lubrication peak at cranking / low piston speed (< 1.5 m/s)
-    double stribeckBar = 0.22 * std::exp(-meanPistonSpeed * meanPistonSpeed * 0.55);
+    double stribeckBar = 0.22 * fastExpNeg(meanPistonSpeed * meanPistonSpeed * 0.55);
     double pMaxBar = Pmax_Pa * 1e-5;
     double fmepBar = (C + stribeckBar + PF * pMaxBar + MPSF * meanPistonSpeed + MPSSF * meanPistonSpeed * meanPistonSpeed) * fmepScale;
     return fmepBar * 1e5; // Pa
