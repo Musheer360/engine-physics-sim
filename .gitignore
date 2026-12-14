@@ -1,0 +1,14 @@
+# Compiled binaries & debug symbols
+*.exe
+*.pdb
+*.obj
+*.ilk
+*.lib
+*.exp
+
+# Generated audio captures & GPU verification images
+*.wav
+*.bmp
+recordings/
+tests/captures/
+tests/tmp_*
