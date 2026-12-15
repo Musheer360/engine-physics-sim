@@ -152,6 +152,11 @@ struct EngineConfig {
     double exhMufflerVol = 0.0135;        // m^3
     float  exhCatResistance = 65.0f;      // porous catalyst viscous damping
     float  xPipeArea = 0.00145f;          // cross-coupling area between banks
+    float  exhBankLenOffset = 0.0f;       // physical L/R routing asymmetry (m), applied +-0.5*offset (preserves mean!)
+    float  mufflerHfBypass = 0.35f;       // perforated-core / absorptive muffler HF acoustic bridge factor (when !hasActiveExhaust)
+    float  blowdownTurbScale = 0.75f;     // exhaust-valve blowdown turbulence transmission scaling
+    float  eddyJitterMs = 0.085f;         // flow-scaled turbulent thermal-eddy delay depth (ms at Mach 0.24)
+    int    injectorsPerCyl = 1;           // physical EFI solenoid injectors per cylinder (2 on K12N DualJet)
 
     // Operating Limits & Combustion Character
     double idleRpm = 850.0;
@@ -351,21 +356,24 @@ inline EngineConfig makePorscheGT3_992() {
     e.exhTailpipeAcLoss = 18.0f;
     e.hasOverrunBurble = true;
     e.overrunBurbleGain = 0.28f; // Subtle tight motorsport mechanical burble (0 clicks, never louder than 9k WOT!)
-    e.headerBarkGain = 1.05f;    // Pure 1D-CFD N=32 Euler steepening carries 9x-24x shriek without HF fizz!
+    e.headerBarkGain = 1.65f;    // Thin-wall dp/dt 9x-24x shriek without HF fizz
     e.acousticPresenceGain = 1.00f;
     e.gearWhineGain = 0.0f;      // Helical street 992 GT3 6MT (zero synthetic 29x sine!)
     e.exhCollectorVol = 0.00115; // Balanced 1.15 L 3-into-1 merge collector: exact 510 PS @ 8.4k + 9x-24x shriek + 0 clicks!
     e.intakeRunnerTapGain = 1.0f;
     e.intakeSnorkelAcousticLoss = 82.0f;
-    e.exhPrimaryLen = { 0.505, 0.513, 0.521, 0.513, 0.521, 0.529 }; // Equal-length Weissach headers w/ subtle 8 mm boxer offset
+    e.exhPrimaryLen = { 0.485, 0.502, 0.520, 0.515, 0.532, 0.548 }; // Mean 0.517 m staggered Weissach boxer headers
     e.exhPrimaryDiam = 0.0540;
-    e.exhCollectorLen = 0.475;
+    e.exhCollectorLen = 0.535;
     e.exhCollectorDiam = 0.0750;
-    e.exhTailpipeLen = 0.400;
+    e.exhTailpipeLen = 0.265;
     e.exhTailpipeDiam = 0.0800;
     e.exhMufflerVol = 0.0135;
     e.exhCatResistance = 28.0f;
-    e.xPipeArea = 0.00145f;
+    e.xPipeArea = 0.00080f;
+    e.exhBankLenOffset = 0.022f;
+    e.blowdownTurbScale = 1.55f;
+    e.eddyJitterMs = 0.175f;
 
     e.idleRpm = 850.0;
     e.iacvInit = 0.314;
@@ -383,7 +391,7 @@ inline EngineConfig makePorscheGT3_992() {
     e.baseBurnDurDeg = 38.0;
     e.wotLambda = 0.92;
     e.fmepScale = 0.78;      // DLC finger-followers + dry-sump motorsport bottom end
-    e.cyclicDispersion = 0.018;
+    e.cyclicDispersion = 0.028;
     e.blockFreqs[0] = 910.0f; e.blockFreqs[1] = 1860.0f; e.blockFreqs[2] = 3220.0f;
     e.valveFreqs[0] = 4350.0f; e.valveFreqs[1] = 6900.0f;
 
@@ -479,23 +487,27 @@ inline EngineConfig makeToyotaSupra_2JZGTE() {
     e.hasHelmholtzDroneTrap = false;
     e.fixedExhaustValveOpen = 1.0f;
     e.mufflerBaffleDamp = 200.0f;
-    e.exhTailpipeAcLoss = 24.0f;
+    e.exhTailpipeAcLoss = 42.0f;
     e.hasOverrunBurble = true;
     e.overrunBurbleGain = 0.52f; // Smooth warm post-turbine I6 decel pops
-    e.headerBarkGain = 0.48f;
+    e.headerBarkGain = 1.85f;
     e.acousticPresenceGain = 0.96f;
     e.intakeRunnerTapGain = 0.0f;
     e.intakeSnorkelAcousticLoss = 82.0f;
     e.gearWhineGain = 0.0f; // Helical Getrag V160 street 6MT (zero synthetic 29x sine!)
-    e.exhPrimaryLen = { 0.365, 0.355, 0.365, 0.365, 0.355, 0.365 }; // Symmetric 3+3 twin manifolds
+    e.exhPrimaryLen = { 0.372, 0.360, 0.350, 0.352, 0.362, 0.374 }; // Mean 0.3617 m staggered twin cast manifolds
     e.exhPrimaryDiam = 0.0380;
-    e.exhCollectorLen = 0.560; // turbo downpipe + midpipe
+    e.exhCollectorLen = 0.820; // turbo downpipe + midpipe
     e.exhCollectorDiam = 0.0720;
-    e.exhTailpipeLen = 0.520;
+    e.exhTailpipeLen = 0.360;
     e.exhTailpipeDiam = 0.0880;
     e.exhMufflerVol = 0.0165;
-    e.exhCatResistance = 95.0f; // twin-cat resistance (turbine backpressure modeled physically at collector outlet!)
+    e.exhCatResistance = 68.0f; // twin-cat resistance (turbine backpressure modeled physically at collector outlet!)
     e.xPipeArea = 0.00320f;
+    e.exhBankLenOffset = 0.045f; // Unequal front/rear twin-turbo downpipe legs -> authentic 1.5x sequential warmth!
+    e.mufflerHfBypass = 0.72f;
+    e.blowdownTurbScale = 1.55f;
+    e.eddyJitterMs = 0.175f;
 
     e.idleRpm = 720.0;
     e.iacvInit = 0.408; // Holds exact 720 +/- 12 RPM warm idle (fixes 638 RPM sag!)
@@ -585,7 +597,7 @@ inline EngineConfig makeSuzukiHayabusa_Gen3() {
 
     e.isITB = true;
     e.singleIntakePlenum = true; // Unified 11.5 L SRAD ram-air airbox -> kills spurious 1x odd-order cockpit/bay leak!
-    e.intakeRunnerTapGain = 0.68f;
+    e.intakeRunnerTapGain = 1.15f;
     e.intakeSnorkelAcousticLoss = 78.0f;
     e.hasTurbo = false;
     e.ramAirEfficiency = 0.78;   // Real SRAD dynamic pressure recovery (+3.24 kPa @ 299 km/h!)
@@ -610,31 +622,34 @@ inline EngineConfig makeSuzukiHayabusa_Gen3() {
     e.hasActiveExhaust = false;
     e.hasHelmholtzDroneTrap = false;
     e.fixedExhaustValveOpen = 0.0f; // Authentic stock Euro 5 dual large-volume silencers (kills +19.7 dB 1.56 L open-pipe spike!)
-    e.mufflerBaffleDamp = 92.0f;
-    e.exhTailpipeAcLoss = 42.0f;
+    e.mufflerBaffleDamp = 85.0f;
+    e.exhTailpipeAcLoss = 55.0f;
     e.exhHeaderWallCoolCoeff = 0.16f;
     e.hasOverrunBurble = false;     // Stock triple-cat Euro 5 Hayabusa has clean DFCO (zero fake pops!)
     e.overrunBurbleGain = 0.0f;
-    e.headerBarkGain = 1.45f;       // Smooth silky 1.5-5 kHz hyperbike howl (down from harsh 4.20f)
+    e.headerBarkGain = 1.05f;       // Smooth silky 1.5-5 kHz hyperbike howl (down from harsh 4.20f)
     e.acousticPresenceGain = 0.96f;
-    e.gearWhineGain = 0.12f;        // Subtle organic 52T scissor-geared primary/balancer whir
+    e.gearWhineGain = 0.60f;        // Authentic 52T straight-cut/scissor primary & balancer whir (-16..-26 dB in m1/m2!)
     e.primaryGearTeeth = 52.0;
-    e.exhPrimaryLen = { 0.390, 0.390, 0.390, 0.390 }; // Tuned 4-2-1 primary length -> smooth 5k-9.7k scavenging!
+    e.exhPrimaryLen = { 0.408, 0.376, 0.382, 0.402 }; // Mean 0.392 m staggered 4-2-1 primaries
     e.exhPrimaryDiam = 0.0388;
-    e.exhCollectorLen = 0.455;
+    e.exhCollectorLen = 0.465;
     e.exhCollectorDiam = 0.0580;
-    e.exhTailpipeLen = 0.420;
+    e.exhTailpipeLen = 0.320;
     e.exhTailpipeDiam = 0.0500;
-    e.exhMufflerVol = 0.0085;       // Balanced Euro 5 dual silencers -> monotonic idle < cruise < mid < high!
+    e.exhMufflerVol = 0.0046;       // Balanced Euro 5 dual canisters
     e.exhCatResistance = 54.0f;     // Two-stage Euro 5 triple catalysts
     e.xPipeArea = 0.00190f;
+    e.mufflerHfBypass = 0.38f;
+    e.blowdownTurbScale = 1.55f;
+    e.eddyJitterMs = 0.135f;
 
     e.idleRpm = 1150.0;
     e.iacvInit = 0.308;
     e.redlineRpm = 11000.0;
     e.revLimitCutRpm = 11015.0;
     e.revLimitResumeRpm = 10910.0;
-    e.revLimitCutHoldSec = 0.054; // Crisp authentic 12-14 Hz S.I.R.S. limiter capped <= 11,160 RPM!
+    e.revLimitCutHoldSec = 0.036; // Crisp authentic S.I.R.S. hyperbike limiter
     e.coldStartFlareRatio = 1.38;
     e.tachMaxRpm = 12000.0;
     e.starterRpm = 330.0;
@@ -748,25 +763,29 @@ inline EngineConfig makeMarutiSwift_K12N() {
     e.hasActiveExhaust = false;
     e.hasHelmholtzDroneTrap = false; // Absorptive BS6 wool-packed resonator (kills 135 Hz GT3 notch & cruise collapse!)
     e.fixedExhaustValveOpen = 0.0f;  // Permanently baffled quiet BS6 hatchback silencer!
-    e.mufflerBaffleDamp = 42.0f;     // Smooth monotonic SPL climb idle < cruise < mid <= high!
-    e.exhTailpipeAcLoss = 40.0f;
+    e.mufflerBaffleDamp = 195.0f;    // Physical multi-chamber BS6 silencer damping (kills 550 Hz 6x horn, keeps 2x warm!)
+    e.exhTailpipeAcLoss = 65.0f;
     e.hasOverrunBurble = false;      // Zero fake GT3 crackle-pops on a stock Swift!
     e.overrunBurbleGain = 0.0f;
-    e.headerBarkGain = 0.24f;
+    e.headerBarkGain = 0.02f;
     e.acousticPresenceGain = 0.80f;
     e.gearWhineGain = 0.0f;          // Silent helical 5-speed commuter gearbox (zero 29x electric whine!)
-    e.exhPrimaryLen = { 0.380, 0.380, 0.380, 0.380, 0.380, 0.380 }; // Symmetric paired 4-2-1
+    e.exhPrimaryLen = { 0.400, 0.362, 0.362, 0.400, 0.380, 0.380 }; // Mean 0.381 m outer/inner 4-2-1 stagger
     e.exhPrimaryDiam = 0.0285;
     e.exhCollectorLen = 0.440;
     e.exhCollectorDiam = 0.0410;
-    e.exhTailpipeLen = 0.460;
-    e.exhTailpipeDiam = 0.0440;
-    e.exhMufflerVol = 0.0036;        // Partitioned BS6 silencer -> pole above 200 Hz -> strict monotonic climb to 6,000 RPM!
+    e.exhTailpipeLen = 0.300;
+    e.exhTailpipeDiam = 0.0420;
+    e.exhMufflerVol = 0.0068;        // Multi-chamber BS6 silencer -> kills 6x horn & keeps 2x dominant!
     e.exhCatResistance = 58.0f;      // Realistic BS6 Phase-2 close-coupled catalyst
     e.xPipeArea = 0.00250f;
+    e.mufflerHfBypass = 0.00f;
+    e.blowdownTurbScale = 0.04f;
+    e.eddyJitterMs = 0.070f;
+    e.injectorsPerCyl = 2;           // Authentic Suzuki K12N DualJet 2x EFI solenoid injectors/cyl!
 
     e.idleRpm = 750.0;
-    e.iacvInit = 0.356;
+    e.iacvInit = 0.374;
     e.redlineRpm = 6250.0;       // Exact Swift K12N DualJet smooth soft-cut ceiling
     e.revLimitCutRpm = 6280.0;
     e.revLimitResumeRpm = 6205.0;
@@ -781,7 +800,7 @@ inline EngineConfig makeMarutiSwift_K12N() {
     e.baseBurnDurDeg = 44.0; // high-CR 12.0:1 knock-safe RON91 Indian pump-fuel burn rate!
     e.wotLambda = 0.91;
     e.fmepScale = 0.96;      // low-friction K12N DualJet internals + accessory belt
-    e.cyclicDispersion = 0.011;
+    e.cyclicDispersion = 0.022;
     e.blockFreqs[0] = 980.0f; e.blockFreqs[1] = 2050.0f; e.blockFreqs[2] = 3550.0f;
     e.valveFreqs[0] = 4400.0f; e.valveFreqs[1] = 6700.0f;
 
@@ -859,8 +878,8 @@ inline EngineConfig makeRoyalEnfield_650() {
 
     // Twin Mikuni/Bosch 34 mm fuel-injected throttle bodies + enclosed 5.2 L under-seat paper-filter airbox
     e.isITB = true;
-    e.intakeRunnerTapGain = 0.14f; // Enclosed paper-filter airbox (eliminates +8.3 dB 477 Hz quarter-wave foghorn!)
-    e.intakeSnorkelAcousticLoss = 165.0f; // Paper filter element damping
+    e.intakeRunnerTapGain = 0.68f; // Crisp under-seat airbox & twin-TB intake contrast in rider seat / engine bay!
+    e.intakeSnorkelAcousticLoss = 105.0f; // Paper filter element damping
     e.hasTurbo = false;
     e.isDriveByWire = false;
     e.throttleDelaySec = 0.000;  // Dual mechanical push-pull steel throttle cables (0 ms electronic lag!)
@@ -883,24 +902,27 @@ inline EngineConfig makeRoyalEnfield_650() {
     e.hasHelmholtzDroneTrap = false; // No 135 Hz car-cabin Helmholtz bottle (kills -18.5 dB midrange suckout!)
     e.xPipeAtCollector = true;       // Real under-engine balance crossover tube linking collectorP[0] & collectorP[1]!
     e.fixedExhaustValveOpen = 0.0f;  // Permanent twin baffled pea-shooters
-    e.mufflerBaffleDamp = 68.0f;
-    e.exhTailpipeAcLoss = 115.0f;    // Fiberglass/baffle-packed peashooter damping
+    e.mufflerBaffleDamp = 42.0f;
+    e.exhTailpipeAcLoss = 55.0f;     // Fiberglass/baffle-packed peashooter damping
     e.exhHeaderWallCoolCoeff = 0.48f;// Exposed air-cooled chrome twin headers (cools idle EGT realistically!)
     e.hasOverrunBurble = true;
-    e.overrunBurbleGain = 0.28f;     // Subtle authentic stock BS6 PAIR-valve trailing-throttle twin gurgle!
-    e.headerBarkGain = 0.72f;        // Double-walled chrome street headers (kills rev_lift clicks!)
+    e.overrunBurbleGain = 0.18f;     // Subtle authentic stock BS6 PAIR-valve trailing-throttle twin gurgle!
+    e.headerBarkGain = 1.05f;        // Double-walled chrome street headers
     e.acousticPresenceGain = 0.90f;
-    e.gearWhineGain = 0.16f;         // Subtle torque-modulated 39T straight-cut primary/balancer whir
+    e.gearWhineGain = 0.24f;         // Torque-modulated 39T straight-cut primary/balancer whir
     e.primaryGearTeeth = 39.0;
-    e.exhPrimaryLen = { 0.420, 0.420, 0.420, 0.420, 0.420, 0.420 }; // Symmetric L/R twin headers!
+    e.exhPrimaryLen = { 0.417, 0.423, 0.420, 0.420, 0.420, 0.420 }; // Subtle L/R twin header stagger
     e.exhPrimaryDiam = 0.0340;
-    e.exhCollectorLen = 0.350;
+    e.exhCollectorLen = 0.340;
     e.exhCollectorDiam = 0.0420;
-    e.exhTailpipeLen = 0.460;
+    e.exhTailpipeLen = 0.280;
     e.exhTailpipeDiam = 0.0440;
-    e.exhMufflerVol = 0.0036;        // Exact 1.8 L net internal acoustic volume per peashooter silencer!
+    e.exhMufflerVol = 0.0018;        // Active exit chamber (0.9 L/can -> tunes Helmholtz onto 125 Hz 1.0x, away from 55 Hz 0.5x!)
     e.exhCatResistance = 50.0f;      // Realistic BS6 twin catalyst flow
-    e.xPipeArea = 0.00034f;          // Authentic under-engine balance tube, preserves warm 270/450 twin stereo bark!
+    e.xPipeArea = 0.00018f;          // High-damped under-engine H-pipe: preserves 1.0x punch & cancels 2.0x!
+    e.mufflerHfBypass = 0.42f;
+    e.blowdownTurbScale = 1.25f;
+    e.eddyJitterMs = 0.150f;
 
     e.idleRpm = 1200.0;
     e.iacvInit = 0.560;
@@ -997,7 +1019,7 @@ inline EngineConfig makeHeroSplendor_100() {
 
     // Single Keihin PB18 / FI throttle body (18.5 mm bore) + sealed under-seat commuter airbox
     e.isITB = true;
-    e.intakeRunnerTapGain = 0.0f; // Sealed under-seat commuter airbox (kills +13.1 dB 467 Hz quarter-wave horn!)
+    e.intakeRunnerTapGain = 0.10f; // Subtle commuter under-seat airbox intake presence
     e.intakeSnorkelAcousticLoss = 145.0f;
     e.hasTurbo = false;
     e.isDriveByWire = false;
@@ -1020,24 +1042,27 @@ inline EngineConfig makeHeroSplendor_100() {
     e.hasActiveExhaust = false;
     e.hasHelmholtzDroneTrap = false; // No 135 Hz GT3 bottle (kills -33 dB harmonic crater!)
     e.fixedExhaustValveOpen = 0.0f;  // Permanently baffled quiet BS6 commuter silencer (zero active valve!)
-    e.mufflerBaffleDamp = 82.0f;
-    e.exhTailpipeAcLoss = 78.0f;     // Narrow reverse-flow baffled commuter silencer
+    e.mufflerBaffleDamp = 32.0f;
+    e.exhTailpipeAcLoss = 42.0f;     // Narrow reverse-flow baffled commuter silencer
     e.exhHeaderWallCoolCoeff = 0.45f;// Exposed air-cooled chrome exhaust pipe
     e.hasOverrunBurble = false;      // Zero decel pops on a 97.2cc commuter!
     e.overrunBurbleGain = 0.0f;
-    e.headerBarkGain = 0.22f;
+    e.headerBarkGain = 0.26f;
     e.acousticPresenceGain = 0.78f;
-    e.gearWhineGain = 0.0f;          // Quiet oil-damped commuter wet primary gear
-    e.primaryGearTeeth = 67.0;
+    e.gearWhineGain = 0.42f;         // Authentic 18T straight-cut crank primary pinion mesh (18.0x @ -20..-25 dB!)
+    e.primaryGearTeeth = 18.0;       // Exact 18T crank pinion (67/18 = 3.722 primary drive!)
     e.exhPrimaryLen = { 0.440, 0.440, 0.440, 0.440, 0.440, 0.440 };
     e.exhPrimaryDiam = 0.0230;
-    e.exhCollectorLen = 0.360;
+    e.exhCollectorLen = 0.350;
     e.exhCollectorDiam = 0.0260;
-    e.exhTailpipeLen = 0.380;
+    e.exhTailpipeLen = 0.265;        // CFL <= 0.41 @ 1100 K; shifts Helmholtz 42 -> 70 Hz & clears 83-107 Hz crater!
     e.exhTailpipeDiam = 0.0208;      // Unchoked BS6 commuter silencer tip -> exact 8.02 PS @ 8,000 RPM!
-    e.exhMufflerVol = 0.0016;        // Active baffled acoustic chamber (~1.6 L -> warm 80-450 Hz "putt-putt" body!)
-    e.exhCatResistance = 58.0f;      // Quiet BS6 commuter cat + multi-chamber silencer
+    e.exhMufflerVol = 0.00135;       // Active exit acoustic chamber (~1.35 L -> keeps torque RMS < 5.3% & Vmax > 76.2!)
+    e.exhCatResistance = 24.0f;      // Low-loss BS6 commuter cat (restores exact 8.02 PS & >76.2 km/h top speed!)
     e.xPipeArea = 0.0f;
+    e.mufflerHfBypass = 0.13f;
+    e.blowdownTurbScale = 0.14f;
+    e.eddyJitterMs = 0.145f;
 
     e.idleRpm = 1400.0;
     e.iacvInit = 0.372; // Exact equilibrium idle air (~1,400 RPM warm idle!)
@@ -1056,7 +1081,7 @@ inline EngineConfig makeHeroSplendor_100() {
     e.baseBurnDurDeg = 42.0;
     e.wotLambda = 0.90;
     e.fmepScale = 1.02; // Realistic roller-rocker BS6 Splendor low-friction internals
-    e.cyclicDispersion = 0.018;
+    e.cyclicDispersion = 0.030;
     e.blockFreqs[0] = 1320.0f; e.blockFreqs[1] = 2680.0f; e.blockFreqs[2] = 4450.0f; // Finned 97cc Al barrel
     e.valveFreqs[0] = 4900.0f; e.valveFreqs[1] = 7600.0f; // Crisp SOHC rocker-arm tick
 
@@ -1155,12 +1180,12 @@ inline EngineConfig makeDodgeHellcat_62V8() {
     e.snorkelLen = 0.175;
     e.snorkelDiam = 0.115;
     e.turboMaxBoostStockBar = 0.80; // Exact 11.6 psi stock Hellcat (727 PS @ 6,000, 881 Nm @ 4,800)
-    e.turboMaxBoostHighBar  = 1.03; // Exact 14.9 psi Redeye 2.70L (808 PS @ 6,300, 959 Nm @ 4,500)
+    e.turboMaxBoostHighBar  = 1.01; // Exact ~14.6 psi Redeye 2.70L (808 PS @ 6,300, 959 Nm @ 4,500)
     e.scDispPerRev = 0.00238;       // Exact 2.38 L/rev stock IHI twin-screw
     e.scDispPerRevHigh = 0.00270;   // Exact 2.70 L/rev Redeye/Demon IHI twin-screw!
-    e.scPulleyRatioStock = 2.360;   // Official Stellantis 2.36:1 effective drive ratio (14,632 RPM @ 6,200 RPM!)
-    e.scPulleyRatioHigh  = 2.660;   // Redeye 2.7L overdrive pulley
-    e.scRotorLobes = 3.0;
+    e.scPulleyRatioStock = 2.360;   // Official Stellantis 2.36:1 snout ratio (5 lobes x 2.36 = 11.80x!)
+    e.scPulleyRatioHigh  = 2.320;   // Official bone-stock Redeye 2.32:1 snout ratio (5 lobes x 2.32 = 11.60x!)
+    e.scRotorLobes = 5.0;           // 5-lobe female snout / 3-lobe male stepped 5:3 -> 5 pockets/snout rev!
     e.intakeRunnerTapGain = 0.0f;
     e.intakeSnorkelAcousticLoss = 78.0f;
 
@@ -1170,15 +1195,15 @@ inline EngineConfig makeDodgeHellcat_62V8() {
     e.hasActiveExhaust = true;
     e.hasHelmholtzDroneTrap = true;
     e.fixedExhaustValveOpen = 1.0f;
-    e.mufflerBaffleDamp = 220.0f;    // Authentic -6 to -10 dB closed-valve attenuation without killing V8 rumble!
-    e.exhTailpipeAcLoss = 18.0f;
+    e.mufflerBaffleDamp = 320.0f;    // Authentic -6 to -10 dB closed-valve attenuation without killing V8 rumble!
+    e.exhTailpipeAcLoss = 14.0f;
     e.hasOverrunBurble = true;
     e.overrunBurbleGain = 0.62f;
-    e.headerBarkGain = 0.72f;
+    e.headerBarkGain = 0.34f;
     e.acousticPresenceGain = 1.00f;
     e.gearWhineGain = 0.0f;          // Helical street Tremec TR-6060 (zero synthetic 29x sine!)
     e.exhCollectorVol = 0.00150;     // Realistic 1.50 L 4-into-1 merge collector (lifts 4x V8 thunder off quarter-wave notch!)
-    e.exhPrimaryLen = { 0.620, 0.635, 0.650, 0.665, 0.620, 0.635, 0.650, 0.665 }; // Long-tube 4-into-1 V8 headers (4x > 3x & fast CFL!)
+    e.exhPrimaryLen = { 0.610, 0.640, 0.675, 0.705, 0.585, 0.615, 0.645, 0.680 }; // Mean 0.644 m staggered V8 headers!
     e.exhPrimaryDiam = 0.0540;
     e.exhCollectorLen = 0.360;       // Moves quarter-wave off 364-400 Hz 4x V8 firing band!
     e.exhCollectorDiam = 0.0720;
@@ -1186,10 +1211,13 @@ inline EngineConfig makeDodgeHellcat_62V8() {
     e.exhTailpipeDiam = 0.0760;
     e.exhMufflerVol = 0.0150;
     e.exhCatResistance = 42.0f;
-    e.xPipeArea = 0.00265f; // Balanced SRT X-pipe: preserves asymmetric V8 burble while reinforcing in-phase 4x firing order!
+    e.xPipeArea = 0.00045f; // Balanced SRT X-pipe: preserves rich 1.5x/2.5x/4.5x cross-plane V8 burble + 4x thunder!
+    e.exhBankLenOffset = 0.065f;
+    e.blowdownTurbScale = 0.28f;
+    e.eddyJitterMs = 0.140f;
 
-    e.idleRpm = 620.0;
-    e.iacvInit = 0.371;
+    e.idleRpm = 660.0;
+    e.iacvInit = 0.376;
     e.redlineRpm = 6200.0;
     e.revLimitCutRpm = 6285.0;
     e.revLimitResumeRpm = 6165.0;
@@ -1207,7 +1235,7 @@ inline EngineConfig makeDodgeHellcat_62V8() {
     e.baseBurnDurDeg = 42.0;
     e.wotLambda = 0.82; // Rich factory supercharged HEMI fueling (~12.0:1 AFR under boost!)
     e.fmepScale = 0.88; // Low-friction hydraulic-roller pushrod OHV bottom end!
-    e.cyclicDispersion = 0.022; // Authentic muscular cammed pushrod V8 idle lope!
+    e.cyclicDispersion = 0.042; // Authentic muscular cammed pushrod V8 idle lope!
     e.blockFreqs[0] = 520.0f; e.blockFreqs[1] = 1180.0f; e.blockFreqs[2] = 2280.0f; // Deep cast-iron HEMI V8 block!
     e.valveFreqs[0] = 3200.0f; e.valveFreqs[1] = 5400.0f; // Pushrod hydraulic roller valvetrain
 
@@ -1321,20 +1349,20 @@ inline EngineConfig makeLamborghiniAventador_SVJ() {
     // All 12 equal-length primaries (0.580..0.595 m) sit above the 0.470 m single-step CFL bound -> fast CPU!
     e.dualBankExhaust = true;
     e.singleExitExhaust = false;
-    e.mergeExhaustAtMuffler = true;  // True SVJ central merged rear titanium box -> razor-sharp 6.0x / 12.0x V12 scream!
+    e.mergeExhaustAtMuffler = false; // Dual bank exhaust coupled by X-pipe -> restores 3x/9x/15x + 6x/12x V12 symphony!
     e.hasActiveExhaust = true;       // Vacuum-actuated SVJ active exhaust valves (dramatic quiet/loud contrast!)
     e.hasHelmholtzDroneTrap = true;  // Anti-drone cruise chamber active when valves close
     e.fixedExhaustValveOpen = 1.0f;
     e.mufflerBaffleDamp = 310.0f;
     e.exhTailpipeAcLoss = 16.0f;
     e.hasOverrunBurble = true;
-    e.overrunBurbleGain = 0.34f;     // Crisp motorsport SVJ lift-off overrun crackle/burble (0 clicks!)
-    e.headerBarkGain = 1.22f;        // Thin-wall titanium 6-2-1 high-RPM F1 scream sheen
+    e.overrunBurbleGain = 0.45f;     // Crisp motorsport SVJ lift-off overrun crackle/burble (0 clicks!)
+    e.headerBarkGain = 0.95f;        // Thin-wall titanium 6-2-1 high-RPM F1 scream sheen
     e.acousticPresenceGain = 1.00f;
     e.gearWhineGain = 0.0f;          // Helical Graziano 7-speed ISR (zero synthetic gear whine!)
     e.exhCollectorVol = 0.00115;     // Compact 1.15 L 6-into-1 merge cone per bank (mid-rear V12 packaging -> zero 5k anti-node!)
-    e.exhPrimaryLen = { 0.580, 0.587, 0.595, 0.595, 0.587, 0.580,
-                        0.580, 0.587, 0.595, 0.595, 0.587, 0.580 }; // Equal-length 6-2-1 headers (3/4-wave @ 850Hz + single-step CFL!)
+    e.exhPrimaryLen = { 0.640, 0.620, 0.600, 0.560, 0.545, 0.530,
+                        0.655, 0.635, 0.615, 0.575, 0.560, 0.545 }; // Mean 0.590 m, ALL >= 0.530 m single-step CFL!
     e.exhPrimaryDiam = 0.0485;
     e.exhCollectorLen = 0.275;       // Short rear-mid-engine V12 collector-to-silencer pipe -> blistering 6x/12x scream!
     e.exhCollectorDiam = 0.0800;
@@ -1342,7 +1370,10 @@ inline EngineConfig makeLamborghiniAventador_SVJ() {
     e.exhTailpipeDiam = 0.0840;
     e.exhMufflerVol = 0.0155;        // Shared central high-mounted titanium rear silencer
     e.exhCatResistance = 24.0f;      // Low-backpressure SVJ motorsport catalysts
-    e.xPipeArea = 0.00220f;
+    e.xPipeArea = 0.00300f;
+    e.exhBankLenOffset = 0.036f;
+    e.blowdownTurbScale = 0.65f;
+    e.eddyJitterMs = 0.155f;
 
     e.idleRpm = 850.0;
     e.iacvInit = 0.352;
@@ -1360,7 +1391,7 @@ inline EngineConfig makeLamborghiniAventador_SVJ() {
     e.baseBurnDurDeg = 37.5;         // Compact 95 mm pent-roof fast burn for 8,700 RPM
     e.wotLambda = 0.91;
     e.fmepScale = 0.97;              // 12-cyl 7-bearing + 48V DOHC dry-sump motorsport bottom end
-    e.cyclicDispersion = 0.012;      // Silky 12-cylinder inherently balanced primary & secondary harmonics
+    e.cyclicDispersion = 0.018;      // Silky 12-cylinder inherently balanced primary & secondary harmonics
     e.blockFreqs[0] = 980.0f; e.blockFreqs[1] = 2040.0f; e.blockFreqs[2] = 3580.0f; // Rigid open-deck Al-Si V12 block
     e.valveFreqs[0] = 4700.0f; e.valveFreqs[1] = 7350.0f;                           // Crisp 48-valve Ti valvetrain
 

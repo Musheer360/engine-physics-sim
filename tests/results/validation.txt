@@ -2,253 +2,253 @@
   ENGINE: Porsche 911 GT3 (992) 4.0L Flat-6 [STOCK SPEC]
   Disp: 3995.8 cc | Bore x Stroke: 102.0 x 81.5 mm | CR: 13.3:1 | Firing: 1-6-2-4-3-5
 ===========================================================================
-  [IDLE] Mean:  845.5 rpm (target 850, filtered span 13.8) | MAP: -61.1 kPa | AudioRMS: 0.025 | CPU: 20.6% of 1 core | NaN: NONE
+  [IDLE] Mean:  820.7 rpm (target 850, filtered span 37.2) | MAP: -59.5 kPa | AudioRMS: 0.020 | CPU: 34.3% of 1 core | NaN: NONE
   [DYNO] RPM    | Sim Nm          (Ref Nm) | Sim PS  (Ref PS) | VE%    | Boost  | Pmax   | ExhC 
          -------+--------------------------+-----------------+--------+--------+--------+------
-           1500 |   300.6  ( 295.0)   1.9% |   66.3  (  63.0) |  71.4% | +0.00b |  64.5b |  596C | AFR 13.52 | actual 1537 rpm
-           2000 |   321.9  ( 325.0)  -1.0% |   92.4  (  92.5) |  74.4% | +0.00b |  68.7b |  635C | AFR 13.52 | actual 2010 rpm
-           3000 |   357.3  ( 372.0)  -4.0% |  153.0  ( 158.8) |  79.4% | +0.00b |  76.1b |  674C | AFR 13.52 | actual 3006 rpm
-           4000 |   423.2  ( 420.0)   0.8% |  242.2  ( 239.2) |  95.2% | +0.00b |  90.8b |  604C | AFR 13.52 | actual 4017 rpm
-           5000 |   447.1  ( 455.0)  -1.7% |  319.0  ( 323.9) | 101.1% | +0.00b |  98.4b |  668C | AFR 13.52 | actual 5010 rpm
-           6100 |   474.0  ( 470.0)   0.9% |  412.5  ( 408.2) | 108.5% | +0.00b | 109.2b |  702C | AFR 13.52 | actual 6111 rpm
-           7000 |   464.2  ( 460.0)   0.9% |  462.9  ( 458.4) | 107.8% | +0.00b | 111.3b |  723C | AFR 13.52 | actual 7006 rpm
-           8000 |   432.2  ( 434.0)  -0.4% |  492.4  ( 494.3) | 104.3% | +0.00b | 110.1b |  748C | AFR 13.52 | actual 8003 rpm
-           8400 |   428.5  ( 426.0)   0.6% |  512.5  ( 509.5) | 102.9% | +0.00b | 108.1b |  750C | AFR 13.52 | actual 8403 rpm
-           9000 |   389.1  ( 385.0)   1.1% |  498.4  ( 493.3) |  96.1% | +0.00b | 101.6b |  776C | AFR 13.52 | actual 8999 rpm
-  [PEAK] 474.0 Nm at 6111 rpm, 512.5 PS at 8403 rpm | power-balance Vmax estimate 327.0 km/h
-  [CURVE MATCH] vs stock reference points: torque 1.64%, power 2.18% RMS | 2k+ subset 1.61%
-  [REDLINE DROP] Peak 9143 -> Lift 8988 -> Min 742 -> Settled 888 RPM (Target 850) | PASS
+           1500 |   293.6  ( 295.0)  -0.5% |   64.7  (  63.0) |  69.8% | +0.00b |  64.1b |  600C | AFR 13.52 | actual 1535 rpm
+           2000 |   323.7  ( 325.0)  -0.4% |   92.8  (  92.5) |  74.9% | +0.00b |  71.6b |  631C | AFR 13.52 | actual 2008 rpm
+           3000 |   392.6  ( 372.0)   5.5% |  168.6  ( 158.8) |  87.5% | +0.00b |  84.6b |  640C | AFR 13.52 | actual 3013 rpm
+           4000 |   422.7  ( 420.0)   0.6% |  241.5  ( 239.2) |  95.1% | +0.00b |  92.5b |  618C | AFR 13.52 | actual 4010 rpm
+           5000 |   433.9  ( 455.0)  -4.6% |  309.5  ( 323.9) |  98.5% | +0.00b | 100.3b |  682C | AFR 13.52 | actual 5009 rpm
+           6100 |   472.8  ( 470.0)   0.6% |  411.4  ( 408.2) | 108.2% | +0.00b | 113.5b |  700C | AFR 13.52 | actual 6110 rpm
+           7000 |   464.0  ( 460.0)   0.9% |  462.7  ( 458.4) | 107.9% | +0.00b | 113.7b |  723C | AFR 13.52 | actual 7004 rpm
+           8000 |   431.7  ( 434.0)  -0.5% |  491.8  ( 494.3) | 104.4% | +0.00b | 112.0b |  747C | AFR 13.52 | actual 8002 rpm
+           8400 |   428.8  ( 426.0)   0.7% |  512.9  ( 509.5) | 103.0% | +0.00b | 109.9b |  748C | AFR 13.52 | actual 8403 rpm
+           9000 |   387.7  ( 385.0)   0.7% |  496.7  ( 493.3) |  95.8% | +0.00b | 103.1b |  774C | AFR 13.52 | actual 8999 rpm
+  [PEAK] 472.8 Nm at 6110 rpm, 512.9 PS at 8403 rpm | power-balance Vmax estimate 327.0 km/h
+  [CURVE MATCH] vs stock reference points: torque 2.35%, power 2.61% RMS | 2k+ subset 2.47%
+  [REDLINE DROP] Peak 9146 -> Lift 9075 -> Min 826 -> Settled 857 RPM (Target 850) | PASS
   [ROAD 0-100] Simulated Clutch-Launch 0-100 km/h: 4.15 s (shifted to gear 2)
-  [FFT @ 8400 RPM] Expected Firing Order 3.0x = 420.0 Hz | WOT RMS: 0.251
-     Top 4 Peaks: 422Hz(3.01x,-24dB)  838Hz(5.98x,-27dB)  1260Hz(9.00x,-37dB)  2104Hz(15.03x,-38dB)  
+  [FFT @ 8400 RPM] Expected Firing Order 3.0x = 420.0 Hz | WOT RMS: 0.231
+     Top 4 Peaks: 1049Hz(7.49x,-25dB)  422Hz(3.01x,-28dB)  838Hz(5.98x,-37dB)  211Hz(1.51x,-37dB)  
   [RESULT] PASS | NaN/Inf: NONE
 
 ===========================================================================
   ENGINE: Toyota Supra MK4 (A80) 3.0L 2JZ-GTE [STOCK SPEC]
   Disp: 2997.3 cc | Bore x Stroke: 86.0 x 86.0 mm | CR: 8.5:1 | Firing: 1-5-3-6-2-4
 ===========================================================================
-  [IDLE] Mean:  670.2 rpm (target 720, filtered span 52.9) | MAP: -79.7 kPa | AudioRMS: 0.035 | CPU: 22.1% of 1 core | NaN: NONE
+  [IDLE] Mean:  726.8 rpm (target 720, filtered span 26.5) | MAP: -80.6 kPa | AudioRMS: 0.039 | CPU: 128.1% of 1 core | NaN: NONE
   [DYNO] RPM    | Sim Nm          (Ref Nm) | Sim PS  (Ref PS) | VE%    | Boost  | Pmax   | ExhC 
          -------+--------------------------+-----------------+--------+--------+--------+------
-           1500 |   217.1  ( 210.0)   3.4% |   47.2  (  44.8) |  80.1% | +0.01b |  35.1b |  726C | AFR 12.35 | actual 1523 rpm
-           2000 |   274.6  ( 265.0)   3.6% |   78.6  (  75.4) |  95.1% | +0.07b |  48.4b |  726C | AFR 12.35 | actual 2009 rpm
-           2800 |   366.7  ( 365.0)   0.5% |  147.3  ( 145.5) | 122.8% | +0.38b |  69.6b |  742C | AFR 12.35 | actual 2820 rpm
-           3500 |   422.6  ( 420.0)   0.6% |  211.4  ( 209.3) | 142.3% | +0.64b |  80.6b |  774C | AFR 12.35 | actual 3512 rpm
-           4000 |   436.4  ( 427.1)   2.2% |  248.9  ( 243.2) | 149.4% | +0.75b |  84.0b |  821C | AFR 12.35 | actual 4006 rpm
-           4800 |   424.9  ( 421.0)   0.9% |  290.5  ( 287.7) | 150.4% | +0.78b |  86.4b |  868C | AFR 12.35 | actual 4803 rpm
-           5600 |   411.5  ( 406.9)   1.1% |  328.2  ( 324.4) | 151.2% | +0.75b |  90.3b |  889C | AFR 12.35 | actual 5603 rpm
-           6400 |   358.4  ( 350.0)   2.4% |  326.4  ( 318.9) | 138.4% | +0.62b |  87.3b |  915C | AFR 12.35 | actual 6400 rpm
-           6800 |   321.4  ( 326.0)  -1.4% |  311.1  ( 315.6) | 127.9% | +0.55b |  82.0b |  929C | AFR 12.35 | actual 6800 rpm
-           7000 |   305.7  ( 310.0)  -1.4% |  304.6  ( 308.9) | 123.6% | +0.55b |  79.0b |  939C | AFR 12.35 | actual 7001 rpm
-  [PEAK] 436.4 Nm at 4006 rpm, 328.2 PS at 5603 rpm | power-balance Vmax estimate 283.3 km/h
-  [CURVE MATCH] vs stock reference points: torque 2.04%, power 2.59% RMS | 2k+ subset 1.88%
-  [REDLINE DROP] Peak 7061 -> Lift 6983 -> Min 709 -> Settled 726 RPM (Target 720) | PASS
-  [ROAD 0-100] Simulated Clutch-Launch 0-100 km/h: 5.47 s (shifted to gear 2)
-  [FFT @ 6800 RPM] Expected Firing Order 3.0x = 340.0 Hz | WOT RMS: 0.104
-     Top 4 Peaks: 340Hz(3.00x,-29dB)  568Hz(5.01x,-44dB)  680Hz(6.00x,-48dB)  1020Hz(9.00x,-56dB)  
+           1500 |   217.1  ( 210.0)   3.4% |   47.2  (  44.8) |  80.0% | +0.01b |  35.4b |  727C | AFR 12.35 | actual 1523 rpm
+           2000 |   274.1  ( 265.0)   3.4% |   78.4  (  75.4) |  95.0% | +0.07b |  48.6b |  727C | AFR 12.35 | actual 2008 rpm
+           2800 |   365.0  ( 365.0)   0.0% |  146.6  ( 145.5) | 122.2% | +0.38b |  70.1b |  741C | AFR 12.35 | actual 2819 rpm
+           3500 |   423.8  ( 420.0)   0.9% |  212.0  ( 209.3) | 142.3% | +0.64b |  81.4b |  775C | AFR 12.35 | actual 3512 rpm
+           4000 |   438.6  ( 427.1)   2.7% |  250.2  ( 243.2) | 149.4% | +0.75b |  85.0b |  816C | AFR 12.35 | actual 4007 rpm
+           4800 |   437.1  ( 421.0)   3.8% |  298.9  ( 287.7) | 152.9% | +0.78b |  88.3b |  845C | AFR 12.35 | actual 4804 rpm
+           5600 |   424.6  ( 406.9)   4.4% |  338.7  ( 324.4) | 154.4% | +0.75b |  92.6b |  874C | AFR 12.35 | actual 5604 rpm
+           6400 |   363.7  ( 350.0)   3.9% |  331.2  ( 318.9) | 139.9% | +0.62b |  89.0b |  911C | AFR 12.35 | actual 6399 rpm
+           6800 |   324.8  ( 326.0)  -0.4% |  314.3  ( 315.6) | 128.9% | +0.55b |  83.7b |  926C | AFR 12.35 | actual 6799 rpm
+           7000 |   309.0  ( 310.0)  -0.3% |  307.9  ( 308.9) | 124.6% | +0.55b |  81.2b |  936C | AFR 12.35 | actual 7001 rpm
+  [PEAK] 438.6 Nm at 4007 rpm, 338.7 PS at 5604 rpm | power-balance Vmax estimate 285.6 km/h
+  [CURVE MATCH] vs stock reference points: torque 2.84%, power 3.25% RMS | 2k+ subset 2.93%
+  [REDLINE DROP] Peak 7061 -> Lift 6968 -> Min 686 -> Settled 707 RPM (Target 720) | PASS
+  [ROAD 0-100] Simulated Clutch-Launch 0-100 km/h: 5.41 s (shifted to gear 2)
+  [FFT @ 6800 RPM] Expected Firing Order 3.0x = 340.0 Hz | WOT RMS: 0.160
+     Top 4 Peaks: 680Hz(6.00x,-30dB)  340Hz(3.00x,-31dB)  170Hz(1.50x,-39dB)  510Hz(4.50x,-43dB)  
   [RESULT] PASS | NaN/Inf: NONE
 
 ===========================================================================
   ENGINE: Toyota Supra MK4 (A80) 3.0L 2JZ-GTE [STAGE-2]
   Disp: 2997.3 cc | Bore x Stroke: 86.0 x 86.0 mm | CR: 8.5:1 | Firing: 1-5-3-6-2-4
 ===========================================================================
-  [IDLE] Mean:  719.2 rpm (target 720, filtered span 36.6) | MAP: -80.6 kPa | AudioRMS: 0.038 | CPU: 22.2% of 1 core | NaN: NONE
+  [IDLE] Mean:  739.0 rpm (target 720, filtered span 37.7) | MAP: -80.9 kPa | AudioRMS: 0.042 | CPU: 113.4% of 1 core | NaN: NONE
   [DYNO] rpm | Nm | PS | VE | boost | Pmax | EGT | AFR | measured rpm
          -------+--------------------------+-----------------+--------+--------+--------+------
-           1500 |   217.5 Nm |   47.3 PS |  80.1% | +0.01b |  35.2b |  726C | AFR 12.35 | actual 1524 rpm
-           2000 |   278.9 Nm |   79.9 PS |  97.2% | +0.10b |  48.9b |  728C | AFR 12.35 | actual 2011 rpm
-           2800 |   382.5 Nm |  153.9 PS | 132.2% | +0.48b |  73.6b |  743C | AFR 12.35 | actual 2826 rpm
-           3500 |   513.7 Nm |  258.8 PS | 181.1% | +1.10b |  96.7b |  788C | AFR 12.35 | actual 3539 rpm
-           4000 |   568.7 Nm |  325.7 PS | 196.2% | +1.27b | 104.5b |  830C | AFR 12.35 | actual 4023 rpm
-           4800 |   563.3 Nm |  385.4 PS | 196.0% | +1.28b | 107.7b |  870C | AFR 12.35 | actual 4807 rpm
-           5600 |   554.5 Nm |  442.3 PS | 199.4% | +1.28b | 111.7b |  897C | AFR 12.35 | actual 5604 rpm
-           6400 |   517.5 Nm |  471.4 PS | 194.1% | +1.28b | 110.7b |  935C | AFR 12.35 | actual 6401 rpm
-           6800 |   486.6 Nm |  470.9 PS | 186.6% | +1.28b | 107.2b |  954C | AFR 12.35 | actual 6800 rpm
-           7000 |   467.4 Nm |  465.7 PS | 181.2% | +1.28b | 104.2b |  965C | AFR 12.35 | actual 7000 rpm
-           7200 |   448.0 Nm |  459.1 PS | 175.8% | +1.28b | 101.4b |  976C | AFR 12.35 | actual 7200 rpm
-  [PEAK] 568.7 Nm at 4023 rpm, 471.4 PS at 6401 rpm | power-balance Vmax estimate 321.5 km/h
+           1500 |   216.8 Nm |   47.1 PS |  80.1% | +0.01b |  35.2b |  728C | AFR 12.35 | actual 1523 rpm
+           2000 |   278.5 Nm |   79.8 PS |  97.1% | +0.10b |  49.1b |  728C | AFR 12.35 | actual 2010 rpm
+           2800 |   381.3 Nm |  153.4 PS | 131.9% | +0.48b |  74.4b |  744C | AFR 12.35 | actual 2826 rpm
+           3500 |   514.8 Nm |  259.3 PS | 181.4% | +1.10b |  98.1b |  788C | AFR 12.35 | actual 3538 rpm
+           4000 |   572.1 Nm |  327.6 PS | 196.5% | +1.27b | 106.2b |  820C | AFR 12.35 | actual 4023 rpm
+           4800 |   582.1 Nm |  398.7 PS | 200.1% | +1.28b | 109.9b |  840C | AFR 12.35 | actual 4811 rpm
+           5600 |   575.2 Nm |  458.8 PS | 204.4% | +1.28b | 115.0b |  876C | AFR 12.35 | actual 5603 rpm
+           6400 |   528.1 Nm |  481.1 PS | 196.9% | +1.28b | 113.5b |  929C | AFR 12.35 | actual 6401 rpm
+           6800 |   495.9 Nm |  480.0 PS | 189.2% | +1.28b | 109.7b |  950C | AFR 12.35 | actual 6801 rpm
+           7000 |   476.0 Nm |  474.3 PS | 183.8% | +1.28b | 106.5b |  961C | AFR 12.35 | actual 7001 rpm
+           7200 |   456.7 Nm |  468.0 PS | 178.4% | +1.28b | 103.4b |  973C | AFR 12.35 | actual 7200 rpm
+  [PEAK] 582.1 Nm at 4811 rpm, 481.1 PS at 6401 rpm | power-balance Vmax estimate 323.4 km/h
   [CURVE MATCH] No independent tuned curve.
-  [REDLINE DROP] Peak 7334 -> Lift 7200 -> Min 710 -> Settled 733 RPM (Target 720) | PASS
-  [ROAD 0-100] Simulated Clutch-Launch 0-100 km/h: 4.78 s (shifted to gear 2)
-  [FFT @ 6800 RPM] Expected Firing Order 3.0x = 340.0 Hz | WOT RMS: 0.107
-     Top 4 Peaks: 340Hz(3.00x,-29dB)  680Hz(6.00x,-44dB)  568Hz(5.01x,-45dB)  1020Hz(9.00x,-55dB)  
+  [REDLINE DROP] Peak 7339 -> Lift 7177 -> Min 630 -> Settled 724 RPM (Target 720) | PASS
+  [ROAD 0-100] Simulated Clutch-Launch 0-100 km/h: 4.73 s (shifted to gear 2)
+  [FFT @ 6800 RPM] Expected Firing Order 3.0x = 340.0 Hz | WOT RMS: 0.131
+     Top 4 Peaks: 680Hz(6.00x,-33dB)  340Hz(3.00x,-35dB)  234Hz(2.07x,-45dB)  287Hz(2.53x,-46dB)  
   [RESULT] PASS | NaN/Inf: NONE
 
 ===========================================================================
   ENGINE: Suzuki Hayabusa Gen 3 (GSX1300R) 1340cc [STOCK SPEC]
   Disp: 1339.8 cc | Bore x Stroke: 81.0 x 65.0 mm | CR: 12.5:1 | Firing: 1-2-4-3
 ===========================================================================
-  [IDLE] Mean: 1148.1 rpm (target 1150, filtered span 47.3) | MAP: -60.5 kPa | AudioRMS: 0.035 | CPU: 17.9% of 1 core | NaN: NONE
+  [IDLE] Mean: 1087.0 rpm (target 1150, filtered span 55.3) | MAP: -59.3 kPa | AudioRMS: 0.021 | CPU: 26.0% of 1 core | NaN: NONE
   [DYNO] RPM    | Sim Nm          (Ref Nm) | Sim PS  (Ref PS) | VE%    | Boost  | Pmax   | ExhC 
          -------+--------------------------+-----------------+--------+--------+--------+------
-           2000 |   100.4  (  88.0)  14.1% |   29.5  (  25.1) |  78.5% | +0.00b |  36.6b |  717C | AFR 13.38 | actual 2039 rpm
-           3000 |   119.1  ( 108.0)  10.2% |   51.3  (  46.1) |  83.2% | +0.00b |  59.8b |  674C | AFR 13.38 | actual 3017 rpm
-           4000 |   128.0  ( 122.0)   4.9% |   73.3  (  69.5) |  88.7% | +0.00b |  91.2b |  642C | AFR 13.38 | actual 4014 rpm
-           5000 |   122.2  ( 134.0)  -8.8% |   87.2  (  95.4) |  84.9% | +0.00b |  90.6b |  677C | AFR 13.38 | actual 5008 rpm
-           6000 |   134.4  ( 144.0)  -6.6% |  115.2  ( 123.0) |  93.8% | +0.00b | 100.7b |  697C | AFR 13.38 | actual 6012 rpm
-           7000 |   146.3  ( 150.0)  -2.4% |  146.2  ( 149.5) | 104.7% | +0.00b | 114.4b |  705C | AFR 13.38 | actual 7015 rpm
-           8000 |   138.9  ( 147.0)  -5.5% |  158.3  ( 167.4) | 106.1% | +0.00b | 119.1b |  714C | AFR 13.38 | actual 8007 rpm
-           9000 |   134.6  ( 143.0)  -5.9% |  172.6  ( 183.2) | 105.5% | +0.00b | 120.6b |  725C | AFR 13.38 | actual 9005 rpm
-           9700 |   136.1  ( 137.5)  -1.0% |  188.1  ( 189.9) | 109.1% | +0.00b | 125.8b |  735C | AFR 13.38 | actual 9707 rpm
-          10500 |   128.9  ( 126.0)   2.3% |  192.7  ( 188.3) | 105.1% | +0.00b | 122.0b |  762C | AFR 13.38 | actual 10503 rpm
-          11000 |   118.6  ( 114.0)   4.1% |  185.8  ( 178.5) |  98.7% | +0.00b | 114.6b |  783C | AFR 13.38 | actual 10999 rpm
-  [PEAK] 146.3 Nm at 7015 rpm, 192.7 PS at 10503 rpm | power-balance Vmax estimate 299.0 km/h
-  [CURVE MATCH] vs stock reference points: torque 7.03%, power 7.84% RMS | 2k+ subset 7.03%
-  [REDLINE DROP] Peak 11226 -> Lift 11083 -> Min 1009 -> Settled 1146 RPM (Target 1150) | PASS
-  [ROAD 0-100] Simulated Clutch-Launch 0-100 km/h: 3.47 s (shifted to gear 1)
-  [FFT @ 10500 RPM] Expected Firing Order 2.0x = 350.0 Hz | WOT RMS: 0.134
-     Top 4 Peaks: 703Hz(4.02x,-30dB)  352Hz(2.01x,-31dB)  1400Hz(8.00x,-48dB)  1752Hz(10.01x,-51dB)  
+           2000 |   100.9  (  88.0)  14.7% |   29.7  (  25.1) |  77.8% | +0.00b |  36.7b |  714C | AFR 13.38 | actual 2037 rpm
+           3000 |   118.4  ( 108.0)   9.6% |   51.1  (  46.1) |  82.6% | +0.00b |  59.8b |  678C | AFR 13.38 | actual 3019 rpm
+           4000 |   129.2  ( 122.0)   5.9% |   73.9  (  69.5) |  89.4% | +0.00b |  92.3b |  643C | AFR 13.38 | actual 4013 rpm
+           5000 |   126.7  ( 134.0)  -5.4% |   90.3  (  95.4) |  87.9% | +0.00b |  93.4b |  671C | AFR 13.38 | actual 5004 rpm
+           6000 |   131.4  ( 144.0)  -8.7% |  112.5  ( 123.0) |  91.8% | +0.00b |  99.3b |  693C | AFR 13.38 | actual 6009 rpm
+           7000 |   147.0  ( 150.0)  -2.0% |  147.0  ( 149.5) | 104.9% | +0.00b | 114.5b |  703C | AFR 13.38 | actual 7018 rpm
+           8000 |   139.9  ( 147.0)  -4.8% |  159.6  ( 167.4) | 106.6% | +0.00b | 120.2b |  713C | AFR 13.38 | actual 8008 rpm
+           9000 |   136.0  ( 143.0)  -4.9% |  174.5  ( 183.2) | 106.2% | +0.00b | 122.3b |  727C | AFR 13.38 | actual 9007 rpm
+           9700 |   138.0  ( 137.5)   0.4% |  190.7  ( 189.9) | 109.4% | +0.00b | 126.7b |  737C | AFR 13.38 | actual 9705 rpm
+          10500 |   129.4  ( 126.0)   2.7% |  193.5  ( 188.3) | 105.4% | +0.00b | 122.8b |  762C | AFR 13.38 | actual 10503 rpm
+          11000 |   119.0  ( 114.0)   4.4% |  186.3  ( 178.5) |  98.9% | +0.00b | 115.5b |  783C | AFR 13.38 | actual 10998 rpm
+  [PEAK] 147.0 Nm at 7018 rpm, 193.5 PS at 10503 rpm | power-balance Vmax estimate 299.0 km/h
+  [CURVE MATCH] vs stock reference points: torque 6.92%, power 7.79% RMS | 2k+ subset 6.92%
+  [REDLINE DROP] Peak 11227 -> Lift 10942 -> Min 1033 -> Settled 1100 RPM (Target 1150) | PASS
+  [ROAD 0-100] Simulated Clutch-Launch 0-100 km/h: 3.49 s (shifted to gear 1)
+  [FFT @ 10500 RPM] Expected Firing Order 2.0x = 350.0 Hz | WOT RMS: 0.162
+     Top 4 Peaks: 352Hz(2.01x,-32dB)  703Hz(4.02x,-32dB)  1049Hz(5.99x,-32dB)  1752Hz(10.01x,-38dB)  
   [RESULT] PASS | NaN/Inf: NONE
 
 ===========================================================================
   ENGINE: Maruti Suzuki Swift K12N DualJet 1.2L (India) [STOCK SPEC]
   Disp: 1197.0 cc | Bore x Stroke: 73.0 x 71.5 mm | CR: 12.0:1 | Firing: 1-3-4-2
 ===========================================================================
-  [IDLE] Mean:  731.7 rpm (target 750, filtered span 33.4) | MAP: -79.9 kPa | AudioRMS: 0.017 | CPU: 15.9% of 1 core | NaN: NONE
+  [IDLE] Mean:  771.8 rpm (target 750, filtered span 45.4) | MAP: -80.3 kPa | AudioRMS: 0.013 | CPU: 23.0% of 1 core | NaN: NONE
   [DYNO] RPM    | Sim Nm          (Ref Nm) | Sim PS  (Ref PS) | VE%    | Boost  | Pmax   | ExhC 
          -------+--------------------------+-----------------+--------+--------+--------+------
-           1500 |    86.9  (  78.0)  11.4% |   19.0  (  16.7) |  74.5% | +0.00b |  41.7b |  666C | AFR 13.38 | actual 1521 rpm
-           2000 |    94.4  (  89.0)   6.0% |   27.1  (  25.3) |  78.4% | +0.00b |  50.3b |  679C | AFR 13.38 | actual 2007 rpm
-           2500 |    97.8  (  96.0)   1.9% |   34.9  (  34.2) |  79.3% | +0.00b |  59.3b |  676C | AFR 13.38 | actual 2504 rpm
-           3000 |   105.9  ( 102.0)   3.8% |   45.4  (  43.6) |  85.3% | +0.00b |  66.3b |  690C | AFR 13.38 | actual 3005 rpm
-           3500 |   114.1  ( 107.5)   6.1% |   57.0  (  53.6) |  91.6% | +0.00b |  73.5b |  693C | AFR 13.38 | actual 3504 rpm
-           4000 |   114.1  ( 111.5)   2.4% |   65.1  (  63.5) |  92.2% | +0.00b |  76.3b |  706C | AFR 13.38 | actual 4002 rpm
-           4400 |   112.8  ( 113.0)  -0.2% |   70.7  (  70.8) |  92.0% | +0.00b |  77.6b |  717C | AFR 13.38 | actual 4404 rpm
-           5000 |   110.2  ( 110.5)  -0.3% |   78.5  (  78.7) |  92.3% | +0.00b |  80.7b |  765C | AFR 13.38 | actual 5002 rpm
-           5500 |   107.3  ( 107.5)  -0.2% |   84.1  (  84.2) |  92.5% | +0.00b |  84.2b |  805C | AFR 13.38 | actual 5503 rpm
-           6000 |   103.1  ( 105.0)  -1.8% |   88.1  (  89.7) |  91.8% | +0.00b |  86.8b |  833C | AFR 13.38 | actual 6002 rpm
-           6250 |    99.0  ( 100.5)  -1.5% |   88.1  (  89.4) |  89.8% | +0.00b |  86.7b |  848C | AFR 13.38 | actual 6251 rpm
-  [PEAK] 114.1 Nm at 4002 rpm, 88.1 PS at 6002 rpm | power-balance Vmax estimate 175.8 km/h
-  [CURVE MATCH] vs stock reference points: torque 4.61%, power 5.37% RMS | 2k+ subset 3.22%
-  [REDLINE DROP] Peak 6371 -> Lift 6314 -> Min 687 -> Settled 706 RPM (Target 750) | PASS
-  [ROAD 0-100] Simulated Clutch-Launch 0-100 km/h: 11.71 s (shifted to gear 3)
-  [FFT @ 6000 RPM] Expected Firing Order 2.0x = 200.0 Hz | WOT RMS: 0.050
-     Top 4 Peaks: 598Hz(5.98x,-36dB)  398Hz(3.98x,-50dB)  199Hz(1.99x,-55dB)  803Hz(8.03x,-56dB)  
+           1500 |    86.7  (  78.0)  11.1% |   19.0  (  16.7) |  74.4% | +0.00b |  43.2b |  666C | AFR 13.38 | actual 1521 rpm
+           2000 |    94.1  (  89.0)   5.8% |   27.0  (  25.3) |  78.3% | +0.00b |  51.0b |  684C | AFR 13.38 | actual 2004 rpm
+           2500 |    97.1  (  96.0)   1.2% |   34.7  (  34.2) |  79.1% | +0.00b |  60.5b |  675C | AFR 13.38 | actual 2506 rpm
+           3000 |   105.5  ( 102.0)   3.4% |   45.2  (  43.6) |  84.9% | +0.00b |  67.3b |  688C | AFR 13.38 | actual 3004 rpm
+           3500 |   113.6  ( 107.5)   5.7% |   56.7  (  53.6) |  91.2% | +0.00b |  73.9b |  692C | AFR 13.38 | actual 3504 rpm
+           4000 |   113.8  ( 111.5)   2.1% |   64.9  (  63.5) |  92.0% | +0.00b |  77.8b |  704C | AFR 13.38 | actual 4002 rpm
+           4400 |   113.7  ( 113.0)   0.6% |   71.3  (  70.8) |  92.9% | +0.00b |  78.3b |  729C | AFR 13.38 | actual 4402 rpm
+           5000 |   109.0  ( 110.5)  -1.4% |   77.6  (  78.7) |  91.7% | +0.00b |  81.4b |  779C | AFR 13.38 | actual 5002 rpm
+           5500 |   107.3  ( 107.5)  -0.2% |   84.1  (  84.2) |  92.6% | +0.00b |  84.7b |  803C | AFR 13.38 | actual 5503 rpm
+           6000 |   102.7  ( 105.0)  -2.2% |   87.7  (  89.7) |  91.6% | +0.00b |  87.7b |  835C | AFR 13.38 | actual 6001 rpm
+           6250 |    98.1  ( 100.5)  -2.4% |   87.3  (  89.4) |  89.4% | +0.00b |  87.3b |  845C | AFR 13.38 | actual 6250 rpm
+  [PEAK] 113.8 Nm at 4002 rpm, 87.7 PS at 6001 rpm | power-balance Vmax estimate 175.2 km/h
+  [CURVE MATCH] vs stock reference points: torque 4.47%, power 5.20% RMS | 2k+ subset 3.09%
+  [REDLINE DROP] Peak 6382 -> Lift 6298 -> Min 732 -> Settled 745 RPM (Target 750) | PASS
+  [ROAD 0-100] Simulated Clutch-Launch 0-100 km/h: 11.74 s (shifted to gear 3)
+  [FFT @ 6000 RPM] Expected Firing Order 2.0x = 200.0 Hz | WOT RMS: 0.022
+     Top 4 Peaks: 199Hz(1.99x,-47dB)  100Hz(1.00x,-48dB)  598Hz(5.98x,-53dB)  803Hz(8.03x,-54dB)  
   [RESULT] PASS | NaN/Inf: NONE
 
 ===========================================================================
   ENGINE: Royal Enfield Interceptor 650 Twin (India) [STOCK SPEC]
   Disp: 647.9 cc | Bore x Stroke: 78.0 x 67.8 mm | CR: 9.5:1 | Firing: 1-2 (270~/450~)
 ===========================================================================
-  [IDLE] Mean: 1219.3 rpm (target 1200, filtered span 26.0) | MAP: -46.5 kPa | AudioRMS: 0.019 | CPU: 14.1% of 1 core | NaN: NONE
+  [IDLE] Mean: 1219.3 rpm (target 1200, filtered span 28.0) | MAP: -46.0 kPa | AudioRMS: 0.021 | CPU: 27.4% of 1 core | NaN: NONE
   [DYNO] RPM    | Sim Nm          (Ref Nm) | Sim PS  (Ref PS) | VE%    | Boost  | Pmax   | ExhC 
          -------+--------------------------+-----------------+--------+--------+--------+------
-           2000 |    44.2  (  41.0)   7.9% |   13.1  (  11.7) |  78.2% | +0.00b |  32.5b |  754C | AFR 13.23 | actual 2022 rpm
-           2500 |    44.5  (  44.5)   0.1% |   16.2  (  15.8) |  79.0% | +0.00b |  32.9b |  783C | AFR 13.23 | actual 2506 rpm
-           3000 |    48.0  (  47.0)   2.2% |   20.9  (  20.1) |  81.1% | +0.00b |  40.2b |  773C | AFR 13.23 | actual 3007 rpm
-           3500 |    49.9  (  49.0)   1.9% |   25.2  (  24.4) |  83.0% | +0.00b |  49.0b |  761C | AFR 13.23 | actual 3512 rpm
-           4000 |    50.8  (  50.8)   0.1% |   29.2  (  28.9) |  84.7% | +0.00b |  58.3b |  755C | AFR 13.23 | actual 4005 rpm
-           4500 |    50.1  (  51.8)  -3.2% |   32.4  (  33.2) |  84.8% | +0.00b |  61.9b |  766C | AFR 13.23 | actual 4509 rpm
-           5150 |    51.4  (  52.3)  -1.7% |   37.9  (  38.4) |  88.0% | +0.00b |  67.2b |  763C | AFR 13.23 | actual 5161 rpm
-           6000 |    53.1  (  50.6)   5.0% |   45.6  (  43.2) |  93.3% | +0.00b |  71.5b |  788C | AFR 13.23 | actual 6010 rpm
-           6750 |    50.8  (  48.2)   5.5% |   49.0  (  46.3) |  94.1% | +0.00b |  74.4b |  839C | AFR 13.23 | actual 6757 rpm
-           7250 |    47.1  (  46.1)   2.1% |   48.7  (  47.6) |  90.8% | +0.00b |  73.3b |  884C | AFR 13.23 | actual 7253 rpm
-           7500 |    44.6  (  43.5)   2.6% |   47.7  (  46.4) |  88.4% | +0.00b |  71.3b |  900C | AFR 13.23 | actual 7502 rpm
-  [PEAK] 53.1 Nm at 6010 rpm, 49.0 PS at 6757 rpm | power-balance Vmax estimate 172.5 km/h
-  [CURVE MATCH] vs stock reference points: torque 3.68%, power 4.98% RMS | 2k+ subset 3.68%
-  [REDLINE DROP] Peak 7685 -> Lift 7365 -> Min 1124 -> Settled 1160 RPM (Target 1200) | PASS
-  [ROAD 0-100] Simulated Clutch-Launch 0-100 km/h: 7.48 s (shifted to gear 3)
+           2000 |    43.4  (  41.0)   6.0% |   12.9  (  11.7) |  77.0% | +0.00b |  32.0b |  751C | AFR 13.23 | actual 2021 rpm
+           2500 |    44.8  (  44.5)   0.6% |   16.3  (  15.8) |  79.0% | +0.00b |  33.0b |  780C | AFR 13.23 | actual 2506 rpm
+           3000 |    47.5  (  47.0)   1.0% |   20.6  (  20.1) |  79.8% | +0.00b |  39.7b |  769C | AFR 13.23 | actual 3006 rpm
+           3500 |    50.9  (  49.0)   3.9% |   25.7  (  24.4) |  83.4% | +0.00b |  49.1b |  758C | AFR 13.23 | actual 3513 rpm
+           4000 |    52.7  (  50.8)   3.8% |   30.3  (  28.9) |  86.9% | +0.00b |  59.2b |  760C | AFR 13.23 | actual 4006 rpm
+           4500 |    52.2  (  51.8)   0.8% |   33.8  (  33.2) |  88.2% | +0.00b |  64.0b |  776C | AFR 13.23 | actual 4511 rpm
+           5150 |    50.1  (  52.3)  -4.2% |   37.0  (  38.4) |  87.0% | +0.00b |  66.2b |  775C | AFR 13.23 | actual 5157 rpm
+           6000 |    51.6  (  50.6)   2.0% |   44.3  (  43.2) |  91.6% | +0.00b |  70.3b |  779C | AFR 13.23 | actual 6009 rpm
+           6750 |    50.7  (  48.2)   5.1% |   48.9  (  46.3) |  94.2% | +0.00b |  74.0b |  819C | AFR 13.23 | actual 6758 rpm
+           7250 |    46.9  (  46.1)   1.7% |   48.5  (  47.6) |  90.5% | +0.00b |  72.8b |  856C | AFR 13.23 | actual 7253 rpm
+           7500 |    44.2  (  43.5)   1.7% |   47.3  (  46.4) |  87.8% | +0.00b |  70.0b |  874C | AFR 13.23 | actual 7502 rpm
+  [PEAK] 52.7 Nm at 4006 rpm, 48.9 PS at 6758 rpm | power-balance Vmax estimate 172.2 km/h
+  [CURVE MATCH] vs stock reference points: torque 3.31%, power 4.64% RMS | 2k+ subset 3.31%
+  [REDLINE DROP] Peak 7704 -> Lift 7459 -> Min 1126 -> Settled 1167 RPM (Target 1200) | PASS
+  [ROAD 0-100] Simulated Clutch-Launch 0-100 km/h: 7.56 s (shifted to gear 3)
   [FFT @ 7250 RPM] Expected Firing Order 1.0x = 120.8 Hz | WOT RMS: 0.139
-     Top 4 Peaks: 123Hz(1.02x,-33dB)  59Hz(0.48x,-34dB)  486Hz(4.02x,-34dB)  182Hz(1.50x,-35dB)  
+     Top 4 Peaks: 123Hz(1.02x,-33dB)  305Hz(2.52x,-35dB)  240Hz(1.99x,-36dB)  182Hz(1.50x,-36dB)  
   [RESULT] PASS | NaN/Inf: NONE
 
 ===========================================================================
   ENGINE: Hero Splendor Plus 97.2cc Single (India) [STOCK SPEC]
   Disp: 97.2 cc | Bore x Stroke: 50.0 x 49.5 mm | CR: 9.9:1 | Firing: 1 (0.5x 4-Stroke)
 ===========================================================================
-  [IDLE] Mean: 1395.8 rpm (target 1400, filtered span 17.5) | MAP: -57.7 kPa | AudioRMS: 0.012 | CPU: 9.6% of 1 core | NaN: NONE
+  [IDLE] Mean: 1391.2 rpm (target 1400, filtered span 21.7) | MAP: -57.6 kPa | AudioRMS: 0.009 | CPU: 19.4% of 1 core | NaN: NONE
   [DYNO] RPM    | Sim Nm          (Ref Nm) | Sim PS  (Ref PS) | VE%    | Boost  | Pmax   | ExhC 
          -------+--------------------------+-----------------+--------+--------+--------+------
-           2000 |     6.4  (   5.8)   9.8% |    2.0  (   1.6) |  77.3% | +0.00b |  35.9b |  696C | AFR 13.23 | actual 2029 rpm
-           3000 |     7.0  (   6.7)   4.4% |    3.1  (   2.9) |  80.7% | +0.00b |  39.5b |  724C | AFR 13.23 | actual 3026 rpm
-           4000 |     7.5  (   7.3)   3.3% |    4.4  (   4.2) |  82.2% | +0.00b |  54.2b |  698C | AFR 13.23 | actual 4014 rpm
-           5000 |     7.7  (   7.8)  -1.0% |    5.6  (   5.5) |  84.1% | +0.00b |  59.8b |  723C | AFR 13.23 | actual 5014 rpm
-           6000 |     8.0  (   8.1)  -1.1% |    6.9  (   6.9) |  88.1% | +0.00b |  63.7b |  748C | AFR 13.23 | actual 6013 rpm
-           7000 |     7.5  (   7.8)  -2.7% |    7.6  (   7.7) |  86.8% | +0.00b |  64.5b |  775C | AFR 13.23 | actual 7010 rpm
-           8000 |     7.1  (   7.0)   0.9% |    8.1  (   8.0) |  84.1% | +0.00b |  63.6b |  794C | AFR 13.23 | actual 8008 rpm
-           8800 |     6.3  (   6.1)   3.6% |    7.9  (   7.6) |  78.8% | +0.00b |  60.3b |  813C | AFR 13.23 | actual 8807 rpm
-  [PEAK] 8.0 Nm at 6013 rpm, 8.1 PS at 8008 rpm | power-balance Vmax estimate 87.6 km/h
-  [CURVE MATCH] vs stock reference points: torque 4.32%, power 8.38% RMS | 2k+ subset 4.32%
-  [REDLINE DROP] Peak 9132 -> Lift 8923 -> Min 1251 -> Settled 1344 RPM (Target 1400) | PASS
-  [ROAD 0-60 ] Simulated Clutch-Launch 0-60 km/h: 11.12 s (peak 60.0 km/h, gear 3)
-  [FFT @ 8000 RPM] Expected Firing Order 0.5x = 66.7 Hz | WOT RMS: 0.084
-     Top 4 Peaks: 135Hz(1.01x,-34dB)  64Hz(0.48x,-37dB)  199Hz(1.49x,-41dB)  469Hz(3.52x,-44dB)  
+           2000 |     6.4  (   5.8)  11.2% |    2.0  (   1.6) |  77.8% | +0.00b |  36.5b |  694C | AFR 13.23 | actual 2030 rpm
+           3000 |     7.0  (   6.7)   5.0% |    3.1  (   2.9) |  81.2% | +0.00b |  39.3b |  721C | AFR 13.23 | actual 3024 rpm
+           4000 |     7.6  (   7.3)   3.5% |    4.4  (   4.2) |  82.5% | +0.00b |  54.4b |  699C | AFR 13.23 | actual 4013 rpm
+           5000 |     7.7  (   7.8)  -1.8% |    5.5  (   5.5) |  83.7% | +0.00b |  59.2b |  719C | AFR 13.23 | actual 5016 rpm
+           6000 |     7.9  (   8.1)  -1.6% |    6.8  (   6.9) |  87.3% | +0.00b |  62.8b |  737C | AFR 13.23 | actual 6012 rpm
+           7000 |     7.5  (   7.8)  -3.7% |    7.5  (   7.7) |  86.5% | +0.00b |  64.1b |  772C | AFR 13.23 | actual 7012 rpm
+           8000 |     7.0  (   7.0)  -0.2% |    8.0  (   8.0) |  83.6% | +0.00b |  63.1b |  792C | AFR 13.23 | actual 8009 rpm
+           8800 |     6.5  (   6.1)   5.9% |    8.1  (   7.6) |  79.5% | +0.00b |  60.6b |  817C | AFR 13.23 | actual 8807 rpm
+  [PEAK] 7.9 Nm at 6012 rpm, 8.1 PS at 8807 rpm | power-balance Vmax estimate 87.6 km/h
+  [CURVE MATCH] vs stock reference points: torque 5.20%, power 9.13% RMS | 2k+ subset 5.20%
+  [REDLINE DROP] Peak 9127 -> Lift 8850 -> Min 1054 -> Settled 1355 RPM (Target 1400) | PASS
+  [ROAD 0-60 ] Simulated Clutch-Launch 0-60 km/h: 11.21 s (peak 60.0 km/h, gear 3)
+  [FFT @ 8000 RPM] Expected Firing Order 0.5x = 66.7 Hz | WOT RMS: 0.092
+     Top 4 Peaks: 135Hz(1.01x,-34dB)  199Hz(1.49x,-36dB)  64Hz(0.48x,-40dB)  270Hz(2.02x,-41dB)  
   [RESULT] PASS | NaN/Inf: NONE
 
 ===========================================================================
   ENGINE: Dodge Challenger SRT Hellcat 6.2L SC HEMI V8 [STOCK SPEC]
   Disp: 6165.6 cc | Bore x Stroke: 103.9 x 90.9 mm | CR: 9.5:1 | Firing: 1-8-4-3-6-5-7-2
 ===========================================================================
-  [IDLE] Mean:  622.0 rpm (target 620, filtered span 43.5) | MAP: -80.3 kPa | AudioRMS: 0.044 | CPU: 25.0% of 1 core | NaN: NONE
+  [IDLE] Mean:  673.4 rpm (target 660, filtered span 44.6) | MAP: -80.5 kPa | AudioRMS: 0.021 | CPU: 35.8% of 1 core | NaN: NONE
   [DYNO] RPM    | Sim Nm          (Ref Nm) | Sim PS  (Ref PS) | VE%    | Boost  | Pmax   | ExhC 
          -------+--------------------------+-----------------+--------+--------+--------+------
-           1500 |   745.5  ( 680.0)   9.6% |  165.3  ( 145.1) | 122.7% | +0.52b |  75.7b |  660C | AFR 12.05 | actual 1551 rpm
-           2000 |   778.9  ( 745.0)   4.6% |  222.5  ( 212.0) | 127.0% | +0.56b |  80.2b |  682C | AFR 12.05 | actual 2005 rpm
-           2500 |   816.5  ( 795.0)   2.7% |  291.3  ( 282.8) | 132.2% | +0.61b |  85.2b |  697C | AFR 12.05 | actual 2505 rpm
-           3000 |   843.0  ( 830.0)   1.6% |  360.7  ( 354.3) | 136.9% | +0.65b |  89.9b |  718C | AFR 12.05 | actual 3004 rpm
-           3500 |   857.7  ( 855.0)   0.3% |  428.1  ( 425.9) | 141.3% | +0.69b |  93.9b |  743C | AFR 12.05 | actual 3504 rpm
-           4000 |   859.8  ( 872.0)  -1.4% |  490.1  ( 496.4) | 144.1% | +0.73b |  98.6b |  761C | AFR 12.05 | actual 4003 rpm
-           4800 |   882.0  ( 881.0)   0.1% |  603.5  ( 601.8) | 152.2% | +0.79b | 106.3b |  794C | AFR 12.05 | actual 4805 rpm
-           5400 |   880.4  ( 868.0)   1.4% |  677.4  ( 667.0) | 156.9% | +0.80b | 113.0b |  848C | AFR 12.05 | actual 5404 rpm
-           6000 |   853.7  ( 850.0)   0.4% |  729.7  ( 725.8) | 158.1% | +0.80b | 117.7b |  904C | AFR 12.05 | actual 6003 rpm
-           6200 |   835.8  ( 825.0)   1.3% |  737.9  ( 728.0) | 157.2% | +0.80b | 119.0b |  919C | AFR 12.05 | actual 6201 rpm
-  [PEAK] 882.0 Nm at 4805 rpm, 737.9 PS at 6201 rpm | power-balance Vmax estimate 331.7 km/h
-  [CURVE MATCH] vs stock reference points: torque 3.60%, power 4.88% RMS | 2k+ subset 2.01%
-  [REDLINE DROP] Peak 6374 -> Lift 6192 -> Min 589 -> Settled 620 RPM (Target 620) | PASS
+           1500 |   737.7  ( 680.0)   8.5% |  163.5  ( 145.1) | 121.6% | +0.52b |  78.7b |  659C | AFR 12.05 | actual 1550 rpm
+           2000 |   785.7  ( 745.0)   5.5% |  224.7  ( 212.0) | 127.6% | +0.56b |  83.3b |  682C | AFR 12.05 | actual 2007 rpm
+           2500 |   824.0  ( 795.0)   3.6% |  294.2  ( 282.8) | 133.4% | +0.61b |  88.9b |  701C | AFR 12.05 | actual 2506 rpm
+           3000 |   844.4  ( 830.0)   1.7% |  361.3  ( 354.3) | 137.9% | +0.65b |  92.0b |  724C | AFR 12.05 | actual 3004 rpm
+           3500 |   845.3  ( 855.0)  -1.1% |  421.9  ( 425.9) | 140.0% | +0.69b |  97.0b |  747C | AFR 12.05 | actual 3505 rpm
+           4000 |   852.9  ( 872.0)  -2.2% |  486.2  ( 496.4) | 143.2% | +0.73b | 101.0b |  756C | AFR 12.05 | actual 4003 rpm
+           4800 |   883.6  ( 881.0)   0.3% |  604.7  ( 601.8) | 152.4% | +0.79b | 111.4b |  794C | AFR 12.05 | actual 4806 rpm
+           5400 |   879.5  ( 868.0)   1.3% |  676.7  ( 667.0) | 156.9% | +0.80b | 115.5b |  852C | AFR 12.05 | actual 5403 rpm
+           6000 |   852.8  ( 850.0)   0.3% |  728.9  ( 725.8) | 158.2% | +0.80b | 119.4b |  903C | AFR 12.05 | actual 6003 rpm
+           6200 |   835.2  ( 825.0)   1.2% |  737.4  ( 728.0) | 157.2% | +0.80b | 122.4b |  919C | AFR 12.05 | actual 6201 rpm
+  [PEAK] 883.6 Nm at 4806 rpm, 737.4 PS at 6201 rpm | power-balance Vmax estimate 331.1 km/h
+  [CURVE MATCH] vs stock reference points: torque 3.57%, power 4.76% RMS | 2k+ subset 2.49%
+  [REDLINE DROP] Peak 6374 -> Lift 6163 -> Min 657 -> Settled 689 RPM (Target 660) | PASS
   [ROAD 0-100] Simulated Clutch-Launch 0-100 km/h: 4.32 s (shifted to gear 2)
-  [FFT @ 6000 RPM] Expected Firing Order 4.0x = 400.0 Hz | WOT RMS: 0.180
-     Top 4 Peaks: 398Hz(3.98x,-28dB)  199Hz(1.99x,-34dB)  803Hz(8.03x,-34dB)  299Hz(2.99x,-34dB)  
+  [FFT @ 6000 RPM] Expected Firing Order 4.0x = 400.0 Hz | WOT RMS: 0.160
+     Top 4 Peaks: 398Hz(3.98x,-29dB)  252Hz(2.52x,-37dB)  199Hz(1.99x,-38dB)  598Hz(5.98x,-39dB)  
   [RESULT] PASS | NaN/Inf: NONE
 
 ===========================================================================
   ENGINE: Dodge Challenger SRT Hellcat 6.2L SC HEMI V8 [REDEYE]
   Disp: 6165.6 cc | Bore x Stroke: 103.9 x 90.9 mm | CR: 9.5:1 | Firing: 1-8-4-3-6-5-7-2
 ===========================================================================
-  [IDLE] Mean:  620.9 rpm (target 620, filtered span 43.5) | MAP: -80.2 kPa | AudioRMS: 0.044 | CPU: 25.1% of 1 core | NaN: NONE
+  [IDLE] Mean:  670.7 rpm (target 660, filtered span 44.2) | MAP: -80.5 kPa | AudioRMS: 0.021 | CPU: 37.7% of 1 core | NaN: NONE
   [DYNO] rpm | Nm | PS | VE | boost | Pmax | EGT | AFR | measured rpm
          -------+--------------------------+-----------------+--------+--------+--------+------
-           1500 |   795.0 Nm |  176.8 PS | 134.4% | +0.67b |  80.5b |  653C | AFR 12.05 | actual 1554 rpm
-           2000 |   833.5 Nm |  238.2 PS | 139.8% | +0.72b |  86.7b |  676C | AFR 12.05 | actual 2006 rpm
-           2500 |   878.2 Nm |  313.5 PS | 146.3% | +0.78b |  91.4b |  692C | AFR 12.05 | actual 2506 rpm
-           3000 |   908.5 Nm |  388.8 PS | 152.0% | +0.83b |  95.8b |  713C | AFR 12.05 | actual 3005 rpm
-           3500 |   924.4 Nm |  461.4 PS | 157.1% | +0.89b |  99.5b |  740C | AFR 12.05 | actual 3505 rpm
-           4000 |   929.4 Nm |  529.9 PS | 161.0% | +0.94b | 103.1b |  761C | AFR 12.05 | actual 4004 rpm
-           4800 |   951.2 Nm |  650.8 PS | 170.1% | +1.01b | 110.3b |  803C | AFR 12.05 | actual 4805 rpm
-           5400 |   945.5 Nm |  727.4 PS | 174.6% | +1.03b | 118.7b |  860C | AFR 12.05 | actual 5403 rpm
-           6000 |   919.5 Nm |  785.9 PS | 176.1% | +1.03b | 125.6b |  911C | AFR 12.05 | actual 6003 rpm
-           6200 |   901.2 Nm |  795.6 PS | 175.3% | +1.03b | 127.1b |  925C | AFR 12.05 | actual 6201 rpm
-           6500 |   868.1 Nm |  803.5 PS | 173.1% | +1.03b | 127.1b |  945C | AFR 12.05 | actual 6501 rpm
-  [PEAK] 951.2 Nm at 4805 rpm, 803.5 PS at 6501 rpm | power-balance Vmax estimate 343.1 km/h
+           1500 |   793.1 Nm |  176.2 PS | 132.3% | +0.65b |  81.3b |  654C | AFR 12.05 | actual 1553 rpm
+           2000 |   844.1 Nm |  241.2 PS | 139.3% | +0.71b |  91.8b |  675C | AFR 12.05 | actual 2005 rpm
+           2500 |   891.6 Nm |  318.4 PS | 146.4% | +0.76b |  93.7b |  695C | AFR 12.05 | actual 2507 rpm
+           3000 |   914.9 Nm |  391.5 PS | 151.6% | +0.82b |  99.5b |  719C | AFR 12.05 | actual 3004 rpm
+           3500 |   919.6 Nm |  458.8 PS | 154.6% | +0.87b | 102.9b |  741C | AFR 12.05 | actual 3504 rpm
+           4000 |   931.8 Nm |  531.3 PS | 158.8% | +0.92b | 104.6b |  758C | AFR 12.05 | actual 4004 rpm
+           4800 |   959.8 Nm |  656.7 PS | 168.7% | +0.99b | 113.5b |  802C | AFR 12.05 | actual 4805 rpm
+           5400 |   953.6 Nm |  733.6 PS | 173.1% | +1.01b | 122.1b |  860C | AFR 12.05 | actual 5403 rpm
+           6000 |   927.0 Nm |  792.3 PS | 174.6% | +1.01b | 130.3b |  907C | AFR 12.05 | actual 6002 rpm
+           6200 |   910.9 Nm |  804.3 PS | 173.8% | +1.01b | 130.6b |  924C | AFR 12.05 | actual 6201 rpm
+           6500 |   876.5 Nm |  811.3 PS | 171.5% | +1.01b | 130.1b |  943C | AFR 12.05 | actual 6501 rpm
+  [PEAK] 959.8 Nm at 4805 rpm, 811.3 PS at 6501 rpm | power-balance Vmax estimate 344.2 km/h
   [CURVE MATCH] No independent tuned curve.
-  [REDLINE DROP] Peak 6678 -> Lift 6636 -> Min 607 -> Settled 652 RPM (Target 620) | PASS
-  [ROAD 0-100] Simulated Clutch-Launch 0-100 km/h: 4.20 s (shifted to gear 2)
-  [FFT @ 6000 RPM] Expected Firing Order 4.0x = 400.0 Hz | WOT RMS: 0.181
-     Top 4 Peaks: 398Hz(3.98x,-28dB)  199Hz(1.99x,-32dB)  299Hz(2.99x,-34dB)  803Hz(8.03x,-35dB)  
+  [REDLINE DROP] Peak 6686 -> Lift 6584 -> Min 646 -> Settled 701 RPM (Target 660) | PASS
+  [ROAD 0-100] Simulated Clutch-Launch 0-100 km/h: 4.18 s (shifted to gear 2)
+  [FFT @ 6000 RPM] Expected Firing Order 4.0x = 400.0 Hz | WOT RMS: 0.140
+     Top 4 Peaks: 398Hz(3.98x,-30dB)  252Hz(2.52x,-38dB)  199Hz(1.99x,-38dB)  598Hz(5.98x,-39dB)  
   [RESULT] PASS | NaN/Inf: NONE
 
 ===========================================================================
   ENGINE: Lamborghini Aventador SVJ 6.5L NA V12 [STOCK SPEC]
   Disp: 6498.5 cc | Bore x Stroke: 95.0 x 76.4 mm | CR: 11.8:1 | Firing: 1-12-4-9-2-11-6-7-3-10-5-8
 ===========================================================================
-  [IDLE] Mean:  860.2 rpm (target 850, filtered span 14.2) | MAP: -76.2 kPa | AudioRMS: 0.009 | CPU: 30.3% of 1 core | NaN: NONE
+  [IDLE] Mean:  844.9 rpm (target 850, filtered span 19.9) | MAP: -75.9 kPa | AudioRMS: 0.010 | CPU: 43.3% of 1 core | NaN: NONE
   [DYNO] RPM    | Sim Nm          (Ref Nm) | Sim PS  (Ref PS) | VE%    | Boost  | Pmax   | ExhC 
          -------+--------------------------+-----------------+--------+--------+--------+------
-           1500 |   443.9  ( 450.0)  -1.4% |   97.7  (  96.1) |  68.3% | +0.00b |  58.7b |  640C | AFR 13.38 | actual 1541 rpm
-           2000 |   490.0  ( 495.0)  -1.0% |  140.0  ( 141.0) |  73.5% | +0.00b |  64.2b |  661C | AFR 13.38 | actual 2006 rpm
-           3000 |   525.2  ( 560.0)  -6.2% |  225.1  ( 239.2) |  77.1% | +0.00b |  70.6b |  692C | AFR 13.38 | actual 3009 rpm
-           4000 |   617.6  ( 620.0)  -0.4% |  352.9  ( 353.1) |  89.7% | +0.00b |  82.8b |  704C | AFR 13.38 | actual 4012 rpm
-           5000 |   658.4  ( 668.0)  -1.4% |  469.6  ( 475.5) |  96.9% | +0.00b |  91.8b |  714C | AFR 13.38 | actual 5008 rpm
-           6000 |   716.5  ( 705.0)   1.6% |  613.2  ( 602.3) | 107.4% | +0.00b | 103.2b |  739C | AFR 13.38 | actual 6011 rpm
-           6750 |   722.9  ( 720.0)   0.4% |  695.3  ( 692.0) | 111.2% | +0.00b | 107.4b |  766C | AFR 13.38 | actual 6755 rpm
-           7500 |   698.3  ( 696.0)   0.3% |  746.1  ( 743.2) | 110.3% | +0.00b | 106.1b |  789C | AFR 13.38 | actual 7503 rpm
-           8000 |   667.9  ( 668.0)  -0.0% |  760.9  ( 760.9) | 108.5% | +0.00b | 105.2b |  811C | AFR 13.38 | actual 8002 rpm
-           8500 |   638.4  ( 636.3)   0.3% |  772.8  ( 770.0) | 107.1% | +0.00b | 105.8b |  841C | AFR 13.38 | actual 8502 rpm
-           8700 |   613.3  ( 614.0)  -0.1% |  759.7  ( 760.6) | 104.4% | +0.00b | 103.9b |  850C | AFR 13.38 | actual 8700 rpm
-  [PEAK] 722.9 Nm at 6755 rpm, 772.8 PS at 8502 rpm | power-balance Vmax estimate 359.9 km/h
-  [CURVE MATCH] vs stock reference points: torque 2.06%, power 1.99% RMS | 2k+ subset 2.12%
-  [REDLINE DROP] Peak 8844 -> Lift 8724 -> Min 879 -> Settled 881 RPM (Target 850) | PASS
-  [ROAD 0-100] Simulated Clutch-Launch 0-100 km/h: 2.99 s (shifted to gear 1)
-  [FFT @ 8500 RPM] Expected Firing Order 6.0x = 850.0 Hz | WOT RMS: 0.240
-     Top 4 Peaks: 850Hz(6.00x,-22dB)  1699Hz(11.99x,-37dB)  990Hz(6.99x,-44dB)  2549Hz(17.99x,-44dB)  
+           1500 |   443.7  ( 450.0)  -1.4% |   97.4  (  96.1) |  67.8% | +0.00b |  60.0b |  638C | AFR 13.38 | actual 1536 rpm
+           2000 |   488.1  ( 495.0)  -1.4% |  139.6  ( 141.0) |  73.3% | +0.00b |  65.1b |  662C | AFR 13.38 | actual 2007 rpm
+           3000 |   514.9  ( 560.0)  -8.1% |  220.6  ( 239.2) |  75.7% | +0.00b |  71.1b |  692C | AFR 13.38 | actual 3008 rpm
+           4000 |   617.5  ( 620.0)  -0.4% |  352.9  ( 353.1) |  89.9% | +0.00b |  84.0b |  704C | AFR 13.38 | actual 4013 rpm
+           5000 |   655.0  ( 668.0)  -2.0% |  467.0  ( 475.5) |  96.5% | +0.00b |  93.7b |  715C | AFR 13.38 | actual 5007 rpm
+           6000 |   717.0  ( 705.0)   1.7% |  613.7  ( 602.3) | 107.5% | +0.00b | 105.0b |  738C | AFR 13.38 | actual 6011 rpm
+           6750 |   721.5  ( 720.0)   0.2% |  694.0  ( 692.0) | 111.1% | +0.00b | 108.9b |  767C | AFR 13.38 | actual 6755 rpm
+           7500 |   699.7  ( 696.0)   0.5% |  747.5  ( 743.2) | 110.5% | +0.00b | 108.0b |  788C | AFR 13.38 | actual 7504 rpm
+           8000 |   666.4  ( 668.0)  -0.2% |  759.2  ( 760.9) | 108.5% | +0.00b | 107.5b |  810C | AFR 13.38 | actual 8001 rpm
+           8500 |   636.5  ( 636.3)   0.0% |  770.5  ( 770.0) | 107.1% | +0.00b | 107.4b |  840C | AFR 13.38 | actual 8501 rpm
+           8700 |   610.8  ( 614.0)  -0.5% |  756.6  ( 760.6) | 104.3% | +0.00b | 105.0b |  849C | AFR 13.38 | actual 8700 rpm
+  [PEAK] 721.5 Nm at 6755 rpm, 770.5 PS at 8501 rpm | power-balance Vmax estimate 360.4 km/h
+  [CURVE MATCH] vs stock reference points: torque 2.63%, power 2.54% RMS | 2k+ subset 2.73%
+  [REDLINE DROP] Peak 8845 -> Lift 8794 -> Min 867 -> Settled 890 RPM (Target 850) | PASS
+  [ROAD 0-100] Simulated Clutch-Launch 0-100 km/h: 3.00 s (shifted to gear 1)
+  [FFT @ 8500 RPM] Expected Firing Order 6.0x = 850.0 Hz | WOT RMS: 0.139
+     Top 4 Peaks: 211Hz(1.49x,-32dB)  1061Hz(7.49x,-36dB)  920Hz(6.49x,-37dB)  428Hz(3.02x,-37dB)  
   [RESULT] PASS | NaN/Inf: NONE
 

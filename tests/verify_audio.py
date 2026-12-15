@@ -69,7 +69,7 @@ def measure(path):
         return db(spec[abs(f-hz)<max(2,hz*0.008)].sum()/power.sum())
     for k,order in enumerate(orders[engine-1]):
         row[f"order{k+1}_db"] = band(order*rpm/60)
-    row["blower_db"] = band(t[:,2].mean()*3/60) if engine==7 else 0.
+    row["blower_db"] = band(t[:,2].mean()*5/60) if engine==7 else 0.
     # Detect repeated short governor swings independently of the slower
     # settling trend. Report the peak-to-peak swing in any 100 ms interval.
     gain_db=20*np.log10(t[:,9])
@@ -103,7 +103,7 @@ def measure(path):
             valley = np.array([env[505+i:500+j].min() for i,j in zip(ix,ix[1:])])
             depth = np.median(db(peak/valley))
             start,end = np.median(hz[:3]),hz[-1]
-            check(22<=start<=25 and 12<=end<=16 and depth>3,name,"flutter",start,end,depth)
+            check(14<=start<=19 and 8<=end<=14 and depth>3,name,"flutter",start,end,depth)
             fi.append(f"{name} pulses={len(ix)} early={start:.1f} late={end:.1f} Hz valley={depth:.1f}dB")
         elif engine==2:
             v = ndimage.gaussian_filter1d(win[:,5],12.)
@@ -114,12 +114,12 @@ def measure(path):
             bypass=win[:,7].max()
             flow=abs(win[:,8]).max()
             check(bypass>0.95 and flow>0.01 and win[-1,3]<win[0,3]*0.1,name,"bypass")
-            # Track three pocket openings per shaft revolution in the
-            # *audio* during coast. Hann-weighted coherent demodulation
-            # follows the moving pitch even at rapidly changing speed.
+            # Track five pocket openings per snout revolution in the
+            # *audio* during coast (5-lobe female snout / 3-lobe male 5:3 = 11.8x/11.6x).
+            # Hann-weighted coherent demodulation follows moving pitch cleanly.
             seg=x[28800:48000].reshape(5,3840,2)
             shaft=np.interp(np.arange(28800,48000)/48,np.arange(len(t)),t[:,2])
-            phase=np.cumsum(shaft*(3*2*np.pi/60/48000)).reshape(5,3840)
+            phase=np.cumsum(shaft*(5*2*np.pi/60/48000)).reshape(5,3840)
             window=np.hanning(3840)
             amp=np.sum(seg*(np.exp(-1j*phase)*window)[:,:,None],axis=1)*2/window.sum()
             relative=db(np.mean(abs(amp)**2,axis=1)*0.5/np.mean(seg**2,axis=(1,2)))
@@ -147,7 +147,7 @@ for i in range(1,9):
                 check(drop<-3,"rear valve contrast",i)
             if i==7:
                 for r in (opened,by_name[f"F7_highboost_wot_m{mic}"]):
-                    print(f"{r['name']} 3-lobe order {r['blower_db']:.1f} dB rel total")
+                    print(f"{r['name']} 5-lobe order {r['blower_db']:.1f} dB rel total")
                     check(r['blower_db']>-55,r['name'],"missing rotor order")
 spurs={f for f,s in lines.items() if len(s)>=4}
 check(not spurs,"recurrent lines",spurs)

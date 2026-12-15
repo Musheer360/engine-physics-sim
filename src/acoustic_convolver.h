@@ -318,51 +318,51 @@ private:
         std::memset(irL, 0, sizeof(irL));
         std::memset(irR, 0, sizeof(irR));
 
-        // 1. Engine-Authentic Acoustic Radiation Ceiling & Subtle Wall Sheen (<= +1.0 dB!)
+        // 1. Engine-Authentic Acoustic Radiation Ceiling & 3-Mode Thin-Wall Pipe/Canister Shell Sheen
         float irCutoffHz = 6800.0f;
-        float shellPeakGain = 0.10f;
-        float shellFreq1 = 920.0f, shellFreq2 = 2150.0f;
+        float shellPeakGain = 0.16f;
+        float shellFreq1 = 920.0f, shellFreq2 = 2150.0f, shellFreq3 = 3600.0f;
 
         switch (eng) {
             case EngineId::PorscheGT3_992:
-                irCutoffHz = muffled ? 2100.0f : 8600.0f; // Crisp stainless/Ti motorsport shriek when open, quiet baffled closed
-                shellPeakGain = muffled ? 0.04f : 0.11f;
-                shellFreq1 = 1050.0f; shellFreq2 = 2650.0f;
+                irCutoffHz = muffled ? 2300.0f : 10500.0f;
+                shellPeakGain = muffled ? 0.06f : 0.24f;
+                shellFreq1 = 1150.0f; shellFreq2 = 2650.0f; shellFreq3 = 4100.0f;
                 break;
             case EngineId::ToyotaSupra_2JZ:
-                irCutoffHz = muffled ? 1850.0f : 4800.0f; // Warm turbine-smoothed 3" stainless I6 roar
-                shellPeakGain = 0.07f;
-                shellFreq1 = 680.0f; shellFreq2 = 1650.0f;
+                irCutoffHz = muffled ? 2100.0f : 7400.0f;
+                shellPeakGain = muffled ? 0.08f : 0.18f;
+                shellFreq1 = 680.0f; shellFreq2 = 1680.0f; shellFreq3 = 3150.0f;
                 break;
             case EngineId::SuzukiHayabusa_G3:
-                irCutoffHz = muffled ? 4600.0f : 8200.0f; // Silky Euro 5 twin large-volume hyperbike howl
-                shellPeakGain = muffled ? 0.09f : 0.12f;
-                shellFreq1 = 1220.0f; shellFreq2 = 2950.0f;
+                irCutoffHz = muffled ? 8800.0f : 9600.0f;
+                shellPeakGain = muffled ? 0.20f : 0.22f;
+                shellFreq1 = 1220.0f; shellFreq2 = 2950.0f; shellFreq3 = 4400.0f;
                 break;
             case EngineId::MarutiSwift_K12N:
-                irCutoffHz = muffled ? 2350.0f : 4400.0f; // Clean refined BS6 commuter wool-packed muffler
-                shellPeakGain = 0.05f;
-                shellFreq1 = 820.0f; shellFreq2 = 1920.0f;
+                irCutoffHz = muffled ? 4200.0f : 5000.0f;
+                shellPeakGain = muffled ? 0.10f : 0.12f;
+                shellFreq1 = 820.0f; shellFreq2 = 1920.0f; shellFreq3 = 3200.0f;
                 break;
             case EngineId::RoyalEnfield_650:
-                irCutoffHz = muffled ? 3400.0f : 5200.0f; // Warm classic twin chrome pea-shooter silencers
-                shellPeakGain = 0.09f;
-                shellFreq1 = 680.0f; shellFreq2 = 1620.0f;
+                irCutoffHz = muffled ? 6200.0f : 7400.0f;
+                shellPeakGain = muffled ? 0.18f : 0.20f;
+                shellFreq1 = 680.0f; shellFreq2 = 1620.0f; shellFreq3 = 2950.0f;
                 break;
             case EngineId::HeroSplendor_100:
-                irCutoffHz = muffled ? 2450.0f : 3800.0f; // Smooth 650mm chrome cigar commuter silencer (zero honk!)
-                shellPeakGain = 0.05f;
-                shellFreq1 = 780.0f; shellFreq2 = 1850.0f;
+                irCutoffHz = muffled ? 5200.0f : 6000.0f;
+                shellPeakGain = muffled ? 0.12f : 0.14f;
+                shellFreq1 = 780.0f; shellFreq2 = 1850.0f; shellFreq3 = 3100.0f;
                 break;
             case EngineId::DodgeHellcat_62V8:
-                irCutoffHz = muffled ? 1950.0f : 6200.0f; // Deep thunderous 2.75" dual stainless HEMI V8 roar
-                shellPeakGain = muffled ? 0.04f : 0.10f;
-                shellFreq1 = 560.0f; shellFreq2 = 1420.0f;
+                irCutoffHz = muffled ? 2100.0f : 9500.0f;
+                shellPeakGain = muffled ? 0.06f : 0.22f;
+                shellFreq1 = 580.0f; shellFreq2 = 1450.0f; shellFreq3 = 2850.0f;
                 break;
             case EngineId::LamborghiniAventador_SVJ:
-                irCutoffHz = muffled ? 2050.0f : 9600.0f; // Blistering high-mounted titanium 6-2-1 V12 F1 shriek open, civilized closed
-                shellPeakGain = muffled ? 0.04f : 0.12f;
-                shellFreq1 = 1320.0f; shellFreq2 = 3150.0f;
+                irCutoffHz = muffled ? 2150.0f : 11200.0f;
+                shellPeakGain = muffled ? 0.06f : 0.25f;
+                shellFreq1 = 1450.0f; shellFreq2 = 3200.0f; shellFreq3 = 4750.0f;
                 break;
         }
 
@@ -370,101 +370,111 @@ private:
         double cAmb = env.speedOfSoundMs();
         float micDistM = 1.2f;
         float propagationDelayMs = 0.0f;
-        float diffuseAmp = 0.010f;
-        float diffuseTauMs = 14.0f;
-        float reflScale = 0.22f;
-        float fdnFb = 0.14f;
+        float diffuseAmp = 0.020f;
+        float diffuseTauMs = 15.0f;
+        float reflScale = 0.42f;
+        float fdnFb = 0.15f;
         float fdnLp = 0.22f;
 
         if (mic == MicPosition::DriverCockpit) {
-            // Open-air motorcycles have NO car firewall! Mid-rear SVJ V12 sits ~1.25 m behind cockpit; front-engine ~2.1 m!
-            bool isMidRearV12 = (eng == EngineId::LamborghiniAventador_SVJ);
-            irCutoffHz *= isMotorcycle ? 0.86f : (isMidRearV12 ? 0.72f : 0.62f);
-            micDistM = isMotorcycle ? 1.4f : (isMidRearV12 ? 2.0f : 2.8f);
+            // Open-air motorcycles have NO car firewall! Both GT3 (rear-engine) & SVJ (mid-rear) sit ~1.15-1.25 m behind cockpit!
+            bool isGt3 = (eng == EngineId::PorscheGT3_992);
+            bool isMidRearEngine = (eng == EngineId::LamborghiniAventador_SVJ || isGt3);
+            irCutoffHz *= isMotorcycle ? 0.96f : (isGt3 ? 0.78f : (isMidRearEngine ? 0.72f : 0.62f));
+            micDistM = isMotorcycle ? 1.3f : (isGt3 ? 1.6f : (isMidRearEngine ? 1.9f : 2.8f));
             propagationDelayMs = isMotorcycle ? static_cast<float>(1000.0 * 0.45 / cAmb)
-                               : isMidRearV12 ? static_cast<float>(1000.0 * 1.25 / cAmb)
-                                              : static_cast<float>(1000.0 * 2.10 / cAmb);
-            diffuseAmp = isMotorcycle ? 0.008f : 0.014f;
-            diffuseTauMs = 13.0f;
-            reflScale = isMotorcycle ? 0.18f : 0.24f;
-            lateMix = isMotorcycle ? 0.015f : 0.028f;
+                               : isGt3        ? static_cast<float>(1000.0 * 1.15 / cAmb)
+                               : isMidRearEngine ? static_cast<float>(1000.0 * 1.25 / cAmb)
+                                                 : static_cast<float>(1000.0 * 2.10 / cAmb);
+            diffuseAmp = isMotorcycle ? 0.015f : 0.022f;
+            diffuseTauMs = 14.0f;
+            reflScale = isMotorcycle ? 0.28f : 0.38f;
+            lateMix = isMotorcycle ? 0.018f : 0.032f;
             fdnFb = 0.16f; fdnLp = 0.16f;
         } else if (mic == MicPosition::EngineBayITB) {
             irCutoffHz *= 1.05f;
-            micDistM = isMotorcycle ? 1.0f : 2.4f;
+            micDistM = isMotorcycle ? 0.9f : 2.4f;
             propagationDelayMs = isMotorcycle ? static_cast<float>(1000.0 * 0.55 / cAmb)
                                               : static_cast<float>(1000.0 * 2.40 / cAmb);
-            diffuseAmp = 0.007f; diffuseTauMs = 10.0f; reflScale = 0.16f;
-            lateMix = 0.012f; fdnFb = 0.12f; fdnLp = 0.24f;
+            diffuseAmp = 0.014f; diffuseTauMs = 11.0f; reflScale = 0.26f;
+            lateMix = 0.016f; fdnFb = 0.12f; fdnLp = 0.24f;
         } else if (mic == MicPosition::DynoCell) {
             irCutoffHz *= 0.96f;
             micDistM = 3.5f;
             propagationDelayMs = 0.0f;
-            // Controlled diffuse dyno cell (<= +-2.8 dB ripple instead of 41 dB comb notches!)
-            diffuseAmp = 0.022f; diffuseTauMs = 24.0f; reflScale = 0.34f;
-            lateMix = 0.10f; fdnFb = 0.34f; fdnLp = 0.20f;
+            // Diffuse dyno cell body (t50 ~ 8-14 ms, <= +-5.0 dB ripple!)
+            diffuseAmp = 0.042f; diffuseTauMs = 24.0f; reflScale = 0.58f;
+            lateMix = 0.11f; fdnFb = 0.34f; fdnLp = 0.20f;
         } else {
-            // RearExhaust: clean direct tailpipe monopole + gentle specular asphalt bounce
+            // RearExhaust: direct tailpipe monopole + diffused asphalt/diffuser scatter body
             micDistM = 1.2f;
             propagationDelayMs = 0.0f;
-            diffuseAmp = 0.008f; diffuseTauMs = 14.0f; reflScale = 0.22f;
-            lateMix = 0.022f; fdnFb = 0.14f; fdnLp = 0.24f;
+            diffuseAmp = 0.022f; diffuseTauMs = 15.0f; reflScale = 0.42f;
+            lateMix = 0.028f; fdnFb = 0.15f; fdnLp = 0.24f;
         }
 
         const int onsetIdx = std::clamp(static_cast<int>(std::round(propagationDelayMs * 0.001f * SR)), 0, 420);
 
-        // 2. Pure Flat-Response Direct Wave (100% wet: direct impulse sits right at onsetIdx!)
+        // 2. Direct Wave (100% wet: direct impulse sits right at onsetIdx!)
         irL[onsetIdx] = 1.0f;
         irR[onsetIdx] = 1.0f;
 
-        // 3. Properly Normalized Ultra-Short Exhaust Wall Sheen (<= +1.0 dB peak, symmetric energy!)
-        constexpr float tau1 = 0.0024f;
-        constexpr float tau2 = 0.0016f;
+        // 3. 3-Mode Thin-Wall Pipe/Canister Shell Resonator (natural stainless/Ti sheen without ringing!)
+        constexpr float tau1 = 0.0032f;
+        constexpr float tau2 = 0.0019f;
+        constexpr float tau3 = 0.0010f;
         const float amp1 = shellPeakGain / (0.5f * tau1 * SR);
-        const float amp2 = (0.60f * shellPeakGain) / (0.5f * tau2 * SR);
-        const int sheenEnd = std::min(IR_TAPS, onsetIdx + 360);
+        const float amp2 = (0.65f * shellPeakGain) / (0.5f * tau2 * SR);
+        const float amp3 = (0.42f * shellPeakGain) / (0.5f * tau3 * SR);
+        const int sheenEnd = std::min(IR_TAPS, onsetIdx + 480);
         for (int k = onsetIdx + 1; k < sheenEnd; ++k) {
             float t = (k - onsetIdx) / SR;
             float e1 = std::exp(-t / tau1);
             float e2 = std::exp(-t / tau2);
+            float e3 = std::exp(-t / tau3);
             float w = amp1 * e1 * std::sin(static_cast<float>(TWO_PI) * shellFreq1 * t)
-                    + amp2 * e2 * std::sin(static_cast<float>(TWO_PI) * shellFreq2 * t);
+                    + amp2 * e2 * std::sin(static_cast<float>(TWO_PI) * shellFreq2 * t)
+                    + amp3 * e3 * std::sin(static_cast<float>(TWO_PI) * shellFreq3 * t);
             irL[k] += w;
             irR[k] += w;
         }
 
-        // 4. Soft-Diffused Physical Early Reflections (Asphalt Bounce + Underbody/Wall Scatter -> ZERO 41 dB comb notches!)
+        // 4. 12-Tap Diffused Ground/Diffuser/Wall Scatter Body with 5-Tap Gaussian Surface Absorption (<= +-5 dB ripple!)
         struct Tap { float msL; float msR; float gain; };
-        const Tap earlyTaps[8] = {
-            {  2.6f,  2.75f,  0.110f }, // Specular asphalt bounce (~0.9 m path diff)
-            {  5.2f,  5.55f, -0.068f }, // Underbody / rear diffuser scatter
-            {  8.6f,  8.15f,  0.048f },
-            { 13.1f, 13.80f, -0.035f },
-            { 18.4f, 17.50f,  0.025f },
-            { 24.6f, 25.80f, -0.018f },
-            { 30.8f, 29.60f,  0.012f },
-            { 36.5f, 37.40f, -0.008f }
+        const Tap earlyTaps[12] = {
+            {  0.95f,  1.15f,  0.420f }, // Immediate pipe lip / bumper diffraction
+            {  2.20f,  2.45f, -0.350f }, // Specular asphalt ground bounce (~0.75 m path diff)
+            {  3.85f,  3.60f,  0.285f }, // Rear diffuser / wheelwell scatter
+            {  5.70f,  6.00f, -0.230f }, // Underbody scatter
+            {  8.10f,  7.85f,  0.185f },
+            { 11.20f, 11.55f, -0.148f },
+            { 14.80f, 14.40f,  0.118f },
+            { 18.60f, 19.00f, -0.092f },
+            { 22.80f, 22.40f,  0.072f },
+            { 26.90f, 27.30f, -0.055f },
+            { 30.80f, 30.40f,  0.040f },
+            { 34.50f, 34.90f, -0.028f }
         };
+        constexpr float gauss5[5] = { 0.10f, 0.22f, 0.36f, 0.22f, 0.10f };
         for (const auto& tp : earlyTaps) {
             int iL = onsetIdx + static_cast<int>(tp.msL * 0.001f * SR);
             int iR = onsetIdx + static_cast<int>(tp.msR * 0.001f * SR);
             float g = tp.gain * reflScale;
-            // 3-tap soft surface-absorption kernel (0.25, 0.50, 0.25) tames comb notches cleanly
-            if (iL >= 2 && iL < IR_TAPS - 2) {
-                irL[iL - 1] += 0.25f * g; irL[iL] += 0.50f * g; irL[iL + 1] += 0.25f * g;
+            if (iL >= 3 && iL < IR_TAPS - 3) {
+                for (int m = -2; m <= 2; ++m) irL[iL + m] += gauss5[m + 2] * g;
             }
-            if (iR >= 2 && iR < IR_TAPS - 2) {
-                irR[iR - 1] += 0.25f * g; irR[iR] += 0.50f * g; irR[iR + 1] += 0.25f * g;
+            if (iR >= 3 && iR < IR_TAPS - 3) {
+                for (int m = -2; m <= 2; ++m) irR[iR + m] += gauss5[m + 2] * g;
             }
         }
 
-        // 5. High-Passed (>260 Hz) Diffuse Air Tail (ZERO low-frequency bass/L-R random ripple!)
+        // 5. High-Passed (>220 Hz) Diffuse Air Tail (natural spatial body, zero low-frequency L-R random ripple!)
         uint32_t rngL = 0x51A7F311u ^ (static_cast<uint32_t>(eng) * 2654435761u);
         uint32_t rngR = 0x9E3779B9u ^ (static_cast<uint32_t>(mic) * 2246822519u);
         float dTauS = diffuseTauMs * 0.001f;
         ButterworthHP2 diffHpL, diffHpR;
-        diffHpL.configure(260.0f, SR);
-        diffHpR.configure(260.0f, SR);
+        diffHpL.configure(220.0f, SR);
+        diffHpR.configure(220.0f, SR);
         const int diffStart = std::min(IR_TAPS - 1, onsetIdx + 110);
         for (int k = diffStart; k < IR_TAPS; ++k) {
             float t = (k - onsetIdx) / SR;

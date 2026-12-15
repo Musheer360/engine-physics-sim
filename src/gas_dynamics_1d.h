@@ -646,6 +646,8 @@ struct GT3GasNetwork {
     float helmholtzT[2]   = { 520.0f, 520.0f };
     float helmholtzRho[2] = { 0.68f, 0.68f };
     float helmholtzU[2]   = { 0.0f, 0.0f };
+    float colAcU[2]       = { 0.0f, 0.0f }, colAcPcap[2] = { 0.0f, 0.0f };
+    float mufAcU[2]       = { 0.0f, 0.0f }, mufAcPcap[2] = { 0.0f, 0.0f };
     std::array<AcousticPipe<32>, 2> exhTailpipes; // N=32 cells -> resolves waves up to ~6.9 kHz with organic Euler steepening!
 
     // Chamber metal in kelvin. Double precision preserves small increments.
@@ -675,6 +677,8 @@ struct GT3GasNetwork {
     float cfgMufflerVol = 0.0135f;
     float cfgMufflerBaffleDamp = 260.0f;
     float cfgXPipeArea = 0.00145f;
+    float cfgMufflerHfBypass = 0.35f;
+    float cfgColHfBypass = 0.48f;
 
     static inline void stepChamber(
         float& pGauge, float& rho, float& T, float vol, float dt,
@@ -741,6 +745,8 @@ struct GT3GasNetwork {
         mufWallRate = 34.f*std::cbrt(0.0135f/shellVol);
         cfgMufflerBaffleDamp = cfg.mufflerBaffleDamp;
         cfgXPipeArea = cfg.xPipeArea;
+        cfgMufflerHfBypass = cfg.mufflerHfBypass;
+        cfgColHfBypass = (cfg.id == EngineId::PorscheGT3_992 || cfg.id == EngineId::LamborghiniAventador_SVJ) ? 0.62f : 0.48f;
 
         for (int i = 0; i < MAX_CYLINDERS; ++i) {
             intakeRunners[i].init(
@@ -770,8 +776,13 @@ struct GT3GasNetwork {
             intakeSnorkels[b].wallHeatCoeff = 4.0f;
             intakeSnorkels[b].wallCoolCoeff = 12.0f;
 
+            float colSign  = isSingleBank ? 0.0f : ((b == 0) ? -0.5f : +0.5f);
+            float tpSign   = (isSingleBank || isSingleExit) ? 0.0f : ((b == 0) ? -0.5f : +0.5f);
+            float colLenB  = std::max(0.15f, static_cast<float>(cfg.exhCollectorLen) + colSign * cfg.exhBankLenOffset);
+            float tpLenB   = std::max(0.22f, static_cast<float>(cfg.exhTailpipeLen)  + tpSign  * cfg.exhBankLenOffset);
+
             exhCollectors[b].init(
-                static_cast<float>(cfg.exhCollectorLen),
+                colLenB,
                 static_cast<float>(cfg.exhCollectorDiam),
                 warm ? 660.0f : tAmb, 0.028f, 32.0f, pAmb
             );
@@ -782,7 +793,7 @@ struct GT3GasNetwork {
             exhCollectors[b].catResistance = cfg.exhCatResistance;
 
             exhTailpipes[b].init(
-                static_cast<float>(cfg.exhTailpipeLen),
+                tpLenB,
                 static_cast<float>(cfg.exhTailpipeDiam),
                 warm ? 560.0f : tAmb, 0.022f, cfg.exhTailpipeAcLoss, pAmb
             );
@@ -794,6 +805,8 @@ struct GT3GasNetwork {
             mufflerP[b] = 0.0f;    mufflerT[b] = warm ? 520.0f : tAmb; mufflerRho[b] = pAmb / (Rgas * mufflerT[b]);
             helmholtzP[b] = 0.0f;  helmholtzT[b] = warm ? 480.0f : tAmb; helmholtzRho[b] = pAmb / (Rgas * helmholtzT[b]);
             helmholtzU[b] = 0.0f;
+            colAcU[b] = 0.0f; colAcPcap[b] = 0.0f;
+            mufAcU[b] = 0.0f; mufAcPcap[b] = 0.0f;
             silencerWallK[b] = warm ? (isMotorcycle ? 395 : 460) : tAmb;
             manifoldWallK[b] = warm ? 520 : tAmb;
         }
@@ -853,7 +866,8 @@ struct GT3GasNetwork {
         float turboChargeTempK = 298.0f,
         float turbineNozzleArea = 0.0f,
         const EnvironmentState& env = EnvironmentState{},
-        float vehicleSpeedMs = 0.0f, float warmFraction = 1.0f
+        float vehicleSpeedMs = 0.0f, float warmFraction = 1.0f,
+        float wgOpen = 0.0f, float turboBankAsym = 0.0f, float engineRpm = 0.0f
     ) noexcept {
         const float pAmb = static_cast<float>(env.ambientPressurePa());
         const float tAmb = static_cast<float>(env.ambientTempK);
@@ -1037,12 +1051,52 @@ struct GT3GasNetwork {
         // --------------------------------------------------------------------
         // 2. EXHAUST NETWORK (CFL-limited Primaries + Collectors + N=32 Tailpipes)
         // --------------------------------------------------------------------
+        // Passive zero-DC-bias RLC high-frequency acoustic bridge across collectorP[b] (primaries[23] <-> col[0])
+        float colAcMdot[2] = { 0.0f, 0.0f };
+        float colAcTup[2]  = { collectorT[0], collectorT[1] };
+        {
+            constexpr float L_ac = 0.065f;
+            constexpr float wCol2 = (static_cast<float>(TWO_PI) * 480.0f) * (static_cast<float>(TWO_PI) * 480.0f);
+            float pPrimSum[2] = { 0.0f, 0.0f }, rhoPrimSum[2] = { 0.0f, 0.0f };
+            float tPrimSum[2] = { 0.0f, 0.0f }, cPrimMin[2]   = { 1e6f, 1e6f };
+            for (int i = 0; i < activeCylinders; ++i) {
+                int b = cylBankMap[i];
+                pPrimSum[b]   += exhPrimaries[i].p[23];
+                rhoPrimSum[b] += exhPrimaries[i].rho[23];
+                tPrimSum[b]   += exhPrimaries[i].T[23];
+                cPrimMin[b]    = std::min(cPrimMin[b], exhPrimaries[i].cSound[23]);
+            }
+            float betaCol = isTurbo ? (0.26f + 0.48f * std::clamp(wgOpen, 0.0f, 1.0f)) : cfgColHfBypass;
+            float rCol = 180.0f + (1.0f - betaCol) * 420.0f;
+            for (int b = 0; b < numExhBanks; ++b) {
+                if (bankCylCount[b] <= 0) continue;
+                float invCnt = 1.0f / static_cast<float>(bankCylCount[b]);
+                float p1   = pPrimSum[b] * invCnt;
+                float rho1 = rhoPrimSum[b] * invCnt;
+                float T1   = tPrimSum[b] * invCnt;
+                const auto& col = exhCollectors[b];
+                float p2   = col.p[0];
+                float rho2 = col.rho[0];
+                float T2   = col.T[0];
+                float rhoAvg = std::max(0.5f * (rho1 + rho2), 0.05f);
+                float cLim   = 0.45f * std::min(cPrimMin[b], col.cSound[0]);
+                float uNew   = (colAcU[b] + (dt / (rhoAvg * L_ac)) * (p1 - p2 - colAcPcap[b])) / (1.0f + rCol * dt);
+                uNew = std::clamp(uNew, -cLim, cLim);
+                colAcU[b] = uNew;
+                colAcPcap[b] = std::clamp(colAcPcap[b] + (rhoAvg * L_ac * wCol2) * dt * uNew, -3.8e5f, 3.8e5f);
+                float rhoUp  = (uNew >= 0.0f) ? rho1 : rho2;
+                colAcTup[b]  = (uNew >= 0.0f) ? T1   : T2;
+                colAcMdot[b] = betaCol * col.area * rhoUp * uNew;
+            }
+        }
+
         float colSumM[2]  = { 0.0f, 0.0f };
         float colSumMT[2] = { 0.0f, 0.0f };
 
         for (int i = 0; i < activeCylinders; ++i) {
             auto& ex = exhPrimaries[i];
             int bank = cylBankMap[i];
+            float primAcFlux = colAcMdot[bank] / (static_cast<float>(std::max(bankCylCount[bank], 1)) * ex.area);
 
             float portGasT = std::clamp(cylTempK[i] * 0.95f, 380.0f, 1850.0f);
             float invPortRT = 1.0f / (Rgas * portGasT);
@@ -1082,11 +1136,14 @@ struct GT3GasNetwork {
                 colSumM[bank]  += mdotToCol;
                 colSumMT[bank] += mdotToCol * tNUp;
 
+                float mFluxNTot = mFluxN + primAcFlux;
+                float tExInN = (primAcFlux < 0.0f && std::abs(primAcFlux) > std::abs(mFluxN)) ? colAcTup[bank] : collectorT[bank];
+
                 ex.stepVelocityAVX2Fast<false, false>(headerDt);
                 if (sub == 0) {
-                    ex.stepConservativeContinuityFast<false, false>(headerDt, invHeaderDt, gammaExR, invGammaExR, Rgas, mFlux0, portGasT, mFluxN, collectorT[bank], -1, pAmb);
+                    ex.stepConservativeContinuityFast<false, false>(headerDt, invHeaderDt, gammaExR, invGammaExR, Rgas, mFlux0, portGasT, mFluxNTot, tExInN, -1, pAmb);
                 } else {
-                    ex.stepConservativeContinuityFast<false, true>(headerDt, invHeaderDt, gammaExR, invGammaExR, Rgas, mFlux0, portGasT, mFluxN, collectorT[bank], -1, pAmb);
+                    ex.stepConservativeContinuityFast<false, true>(headerDt, invHeaderDt, gammaExR, invGammaExR, Rgas, mFlux0, portGasT, mFluxNTot, tExInN, -1, pAmb);
                 }
             }
         }
@@ -1096,13 +1153,78 @@ struct GT3GasNetwork {
         if (xPipeAtCollector && numExhBanks == 2 && cfgXPipeArea > 1e-6f) {
             float dpCX = collectorP[0] - collectorP[1];
             float rhoC = 0.5f * (collectorRho[0] + collectorRho[1]);
-            float cCol = 0.95f * std::sqrt(gammaEx * Rgas * 0.5f * (collectorT[0] + collectorT[1]));
-            xPipeCrossVel = (xPipeCrossVel + (dt / (std::max(rhoC, 0.05f) * 0.18f)) * dpCX) / (1.0f + 130.0f * dt);
+            float cCol = 0.475f * (exhCollectors[0].cSound[0] + exhCollectors[1].cSound[0]);
+            xPipeCrossVel = (xPipeCrossVel + (dt / (std::max(rhoC, 0.05f) * 0.18f)) * dpCX) / (1.0f + 210.0f * dt);
             xPipeCrossVel = std::clamp(xPipeCrossVel, -cCol, cCol);
             float rhoUp = (xPipeCrossVel >= 0.0f) ? collectorRho[0] : collectorRho[1];
             float tUp   = (xPipeCrossVel >= 0.0f) ? collectorT[0]   : collectorT[1];
             mColX  = cfgXPipeArea * rhoUp * xPipeCrossVel;
             mColXT = mColX * tUp;
+        }
+
+        // Passive zero-DC-bias RLC high-frequency acoustic bridge across mufflerP (col[15] <-> tp[0])
+        float mufColOutMdot[2] = { 0.0f, 0.0f };
+        float mufTpInMdot[2]   = { 0.0f, 0.0f };
+        float mufColTin[2]     = { mufflerT[0], mufflerT[1] };
+        float mufTpTin[2]      = { mufflerT[0], mufflerT[1] };
+        {
+            constexpr float L_ac = 0.065f;
+            constexpr float wMuf2 = (static_cast<float>(TWO_PI) * 340.0f) * (static_cast<float>(TWO_PI) * 340.0f);
+            float betaMuf = hasActiveExhaust ? (0.04f + 0.76f * exhaustValveOpen) : cfgMufflerHfBypass;
+            float rMuf = 180.0f + (1.0f - betaMuf) * 420.0f;
+            const bool sharedMufBridge = isSingleExit || mergeAtMuffler;
+            if (sharedMufBridge) {
+                float p1   = isSingleBank ? exhCollectors[0].p[15]      : 0.5f * (exhCollectors[0].p[15]   + exhCollectors[1].p[15]);
+                float rho1 = isSingleBank ? exhCollectors[0].rho[15]    : 0.5f * (exhCollectors[0].rho[15] + exhCollectors[1].rho[15]);
+                float T1   = isSingleBank ? exhCollectors[0].T[15]      : 0.5f * (exhCollectors[0].T[15]   + exhCollectors[1].T[15]);
+                float c1   = isSingleBank ? exhCollectors[0].cSound[15] : std::min(exhCollectors[0].cSound[15], exhCollectors[1].cSound[15]);
+                float p2   = mergeAtMuffler ? 0.5f * (exhTailpipes[0].p[0]   + exhTailpipes[1].p[0])   : exhTailpipes[0].p[0];
+                float rho2 = mergeAtMuffler ? 0.5f * (exhTailpipes[0].rho[0] + exhTailpipes[1].rho[0]) : exhTailpipes[0].rho[0];
+                float T2   = mergeAtMuffler ? 0.5f * (exhTailpipes[0].T[0]   + exhTailpipes[1].T[0])   : exhTailpipes[0].T[0];
+                float c2   = mergeAtMuffler ? std::min(exhTailpipes[0].cSound[0], exhTailpipes[1].cSound[0]) : exhTailpipes[0].cSound[0];
+                float rhoAvg = std::max(0.5f * (rho1 + rho2), 0.05f);
+                float cLim   = 0.45f * std::min(c1, c2);
+                float uNew   = (mufAcU[0] + (dt / (rhoAvg * L_ac)) * (p1 - p2 - mufAcPcap[0])) / (1.0f + rMuf * dt);
+                uNew = std::clamp(uNew, -cLim, cLim);
+                mufAcU[0] = uNew;
+                mufAcPcap[0] = std::clamp(mufAcPcap[0] + (rhoAvg * L_ac * wMuf2) * dt * uNew, -2.5e5f, 2.5e5f);
+                float rhoUp = (uNew >= 0.0f) ? rho1 : rho2;
+                float tUp   = (uNew >= 0.0f) ? T1   : T2;
+                float aDown = mergeAtMuffler ? (2.0f * exhTailpipes[0].area) : exhTailpipes[0].area;
+                float mAc   = betaMuf * aDown * rhoUp * uNew;
+                if (isSingleBank) {
+                    mufColOutMdot[0] = mAc;
+                } else {
+                    mufColOutMdot[0] = 0.5f * mAc;
+                    mufColOutMdot[1] = 0.5f * mAc;
+                }
+                if (mergeAtMuffler) {
+                    mufTpInMdot[0] = 0.5f * mAc;
+                    mufTpInMdot[1] = 0.5f * mAc;
+                } else {
+                    mufTpInMdot[0] = mAc;
+                }
+                mufColTin[0] = mufColTin[1] = tUp;
+                mufTpTin[0]  = mufTpTin[1]  = tUp;
+            } else {
+                for (int b = 0; b < 2; ++b) {
+                    const auto& col = exhCollectors[b];
+                    const auto& tp  = exhTailpipes[b];
+                    float rhoAvg = std::max(0.5f * (col.rho[15] + tp.rho[0]), 0.05f);
+                    float cLim   = 0.45f * std::min(col.cSound[15], tp.cSound[0]);
+                    float uNew   = (mufAcU[b] + (dt / (rhoAvg * L_ac)) * (col.p[15] - tp.p[0] - mufAcPcap[b])) / (1.0f + rMuf * dt);
+                    uNew = std::clamp(uNew, -cLim, cLim);
+                    mufAcU[b] = uNew;
+                    mufAcPcap[b] = std::clamp(mufAcPcap[b] + (rhoAvg * L_ac * wMuf2) * dt * uNew, -2.5e5f, 2.5e5f);
+                    float rhoUp = (uNew >= 0.0f) ? col.rho[15] : tp.rho[0];
+                    float tUp   = (uNew >= 0.0f) ? col.T[15]   : tp.T[0];
+                    float mAc   = betaMuf * tp.area * rhoUp * uNew;
+                    mufColOutMdot[b] = mAc;
+                    mufTpInMdot[b]   = mAc;
+                    mufColTin[b]     = tUp;
+                    mufTpTin[b]      = tUp;
+                }
+            }
         }
 
         // Collectors + Mid-pipes (with physical CT12B turbine nozzle restriction on turbocharged engines!)
@@ -1115,8 +1237,11 @@ struct GT3GasNetwork {
 
             if (isTurbo && turbineNozzleArea > 1e-6f) {
                 float L_turb = std::max(col.dx, 0.045f);
+                // Sequential EGCV bank asymmetry (+-14%*(1-egcvFrac), constant bank sum -> zero dyno shift, restores 1.5x!)
+                float asym = std::clamp(turboBankAsym, -0.35f, 0.35f);
+                float turbAreaBank = turbineNozzleArea * ((b == 0) ? (1.0f + asym) : (1.0f - asym));
                 col.u[0] = solveOrificeFaceVelocity(
-                    col.u[0], dt, L_turb, col.area, turbineNozzleArea,
+                    col.u[0], dt, L_turb, col.area, turbAreaBank,
                     collectorP[b], collectorT[b], collectorRho[b],
                     col.p[0],      col.T[0],      col.rho[0],
                     gammaEx, Rgas, col.acousticLoss, pAmb
@@ -1158,8 +1283,13 @@ struct GT3GasNetwork {
                     tColIn = std::max(tAmb, collectorT[b] * (1.0f - 0.72f * isentDrop));
                 }
             }
+            float mFlux0Tot = mFlux0 + colAcMdot[b] * col.invArea;
+            float mufOutFlux = mufColOutMdot[b] * col.invArea;
+            float mFluxNTot = mFluxN + mufOutFlux;
+            float tColOutIn = (mufOutFlux < 0.0f && std::abs(mufOutFlux) > std::abs(mFluxN)) ? mufColTin[b] : mufflerT[mufTargetBank];
+
             col.stepVelocityAVX2Fast<false, true>(dt);
-            col.stepConservativeContinuityFast<false>(dt, invDt, gammaExR, invGammaExR, Rgas, mFlux0, tColIn, mFluxN, mufflerT[mufTargetBank], -1, pAmb);
+            col.stepConservativeContinuityFast<false>(dt, invDt, gammaExR, invGammaExR, Rgas, mFlux0Tot, tColIn, mFluxNTot, tColOutIn, -1, pAmb);
 
             float mdotColOut = col.area * mFlux0;
             float sumM  = colSumM[b]  - mdotColOut + ((b == 0) ? -mColX  : mColX);
@@ -1176,7 +1306,7 @@ struct GT3GasNetwork {
             if (!xPipeAtCollector && numOutBanks == 2 && !mergeAtMuffler && cfgXPipeArea > 1e-6f) {
                 float dpX = mufflerP[0] - mufflerP[1];
                 float rhoM = 0.5f * (mufflerRho[0] + mufflerRho[1]);
-                float cMuf = 0.95f * std::sqrt(gammaEx * Rgas * 0.5f * (mufflerT[0] + mufflerT[1]));
+                float cMuf = 0.475f * (exhTailpipes[0].cSound[0] + exhTailpipes[1].cSound[0]);
                 float xDamp = 48.0f + (1.0f - exhaustValveOpen) * 750.0f;
                 xPipeCrossVel = (xPipeCrossVel + (dt / (std::max(rhoM, 0.05f) * 0.22f)) * dpX) / (1.0f + xDamp * dt);
                 xPipeCrossVel = std::clamp(xPipeCrossVel, -cMuf, cMuf);
@@ -1206,10 +1336,15 @@ struct GT3GasNetwork {
                 float mHelm = 0.0f, tHUp = mufflerT[mb];
                 if (hasHelmholtzDroneTrap && (!mergeAtMuffler || b == 0)) {
                     float helmActive = 1.0f - 0.85f * exhaustValveOpen;
+                    // Porsche 992 GT3 anti-drone side-branch stays >= 0.55 active below 2,200 RPM even with ForceOpen!
+                    if (isBoxer && engineRpm > 1.0f && engineRpm < 2450.0f) {
+                        float lowRpmTrap = std::clamp((2450.0f - engineRpm) / 250.0f, 0.0f, 1.0f);
+                        helmActive = std::max(helmActive, 0.65f * lowRpmTrap);
+                    }
                     float aNeck = 0.0012f * helmScale * helmActive;
                     float dpH = mufflerP[mb] - helmholtzP[b];
                     float rhoH = 0.5f * (mufflerRho[mb] + helmholtzRho[b]);
-                    float cH = 0.95f * std::sqrt(gammaEx * Rgas * std::max(mufflerT[mb], 260.0f));
+                    float cH = 0.95f * tp.cSound[0];
                     helmholtzU[b] = (helmholtzU[b] + (dt / (std::max(rhoH, 0.05f) * 0.14f)) * dpH) / (1.0f + 95.0f * dt);
                     helmholtzU[b] = std::clamp(helmholtzU[b], -cH, cH);
                     float rhoHUp = (helmholtzU[b] >= 0.0f) ? mufflerRho[mb] : helmholtzRho[b];
@@ -1238,7 +1373,9 @@ struct GT3GasNetwork {
                     } else {
                         float dpTp = mufflerP[mb] - tp.p[0];
                         float rhoTp0 = 0.5f * (mufflerRho[mb] + tp.rho[0]);
-                        float u0 = tp.u[0] + (subDt * tp.invDx / std::max(rhoTp0, 0.05f)) * dpTp;
+                        // Open active exhaust keeps exact tp.dx continuity; baffled/closed silencer enforces grid-independent 45 mm baffle neck!
+                        float L_baf = tp.dx + (1.0f - exhaustValveOpen) * std::max(0.045f - tp.dx, 0.0f);
+                        float u0 = tp.u[0] + (subDt / (std::max(rhoTp0, 0.05f) * L_baf)) * dpTp;
                         float c0Lim = 0.95f * tp.cSound[0];
                         tp.u[0] = std::clamp(u0 / (1.0f + (baffleDamp + 0.3f * std::abs(u0)) * subDt), -c0Lim, c0Lim);
                     }
@@ -1246,6 +1383,9 @@ struct GT3GasNetwork {
                     float rho0Up = (tp.u[0] >= 0.0f) ? mufflerRho[mb] : tp.rho[0];
                     float t0Up   = (tp.u[0] >= 0.0f) ? mufflerT[mb]   : tp.T[0];
                     float mFlux0 = rho0Up * tp.u[0];
+                    float mufAcFlux = mufTpInMdot[b] * tp.invArea;
+                    float mFlux0Tot = mFlux0 + mufAcFlux;
+                    float tTpIn = (mufAcFlux > 0.0f && std::abs(mufAcFlux) > std::abs(mFlux0)) ? mufTpTin[b] : mufflerT[mb];
 
                     tp.stepVelocityAVX2Fast<false, false>(subDt);
                     tp.stepOpenEndRadiation(subDt, pAmb, tAmb, 0.0f, false, rhoAmb, invSubDt, grav, cAmb);
@@ -1254,9 +1394,9 @@ struct GT3GasNetwork {
                     float rhoNUp = (tp.u[32] >= 0.0f) ? tp.rho[31] : rhoAmb;
                     float mFluxN = rhoNUp * tp.u[32];
                     if (sub == 0) {
-                        tp.stepConservativeContinuityFast<false, false>(subDt, invSubDt, gammaExR, invGammaExR, Rgas, mFlux0, mufflerT[mb], mFluxN, tAmb, -1, pAmb);
+                        tp.stepConservativeContinuityFast<false, false>(subDt, invSubDt, gammaExR, invGammaExR, Rgas, mFlux0Tot, tTpIn, mFluxN, tAmb, -1, pAmb);
                     } else {
-                        tp.stepConservativeContinuityFast<false, true>(subDt, invSubDt, gammaExR, invGammaExR, Rgas, mFlux0, mufflerT[mb], mFluxN, tAmb, -1, pAmb);
+                        tp.stepConservativeContinuityFast<false, true>(subDt, invSubDt, gammaExR, invGammaExR, Rgas, mFlux0Tot, tTpIn, mFluxN, tAmb, -1, pAmb);
                     }
 
                     float mdotSub = halfArea * mFlux0;

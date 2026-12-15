@@ -957,9 +957,9 @@ public:
         r.addRectOutline(rotX - sep * 0.5f - rotR - casePad, rotY - rotR - casePad, sep + rotR * 2.0f + casePad * 2.0f, rotR * 2.0f + casePad * 2.0f, 1.2f, COL_OUTLINE);
         r.addCircle(rotX - sep * 0.5f, rotY, rotR + 2.5f, COL_CAVITY, 32);
         r.addCircle(rotX + sep * 0.5f, rotY, rotR + 2.5f, COL_CAVITY, 32);
-        // Counter-rotating exact 3:5 gear mesh speed ratio!
-        float mAng = static_cast<float>(snap.turboAngleRad);
-        float fAng = -mAng * (3.0f / 5.0f) + 0.314f;
+        // Counter-rotating exact 3:5 gear mesh speed ratio (snout drives 5-lobe female, male stepped up 5:3)!
+        float fAng = -static_cast<float>(snap.turboAngleRad) + 0.314f;
+        float mAng = static_cast<float>(snap.turboAngleRad) * (5.0f / 3.0f);
         drawTwinScrewRotor(r, rotX - sep * 0.5f, rotY, rotR, mAng, 3, { 0.84f, 0.88f, 0.94f, 1.0f });
         drawTwinScrewRotor(r, rotX + sep * 0.5f, rotY, rotR, fAng, 5, accent);
         if (!compactSc) {
@@ -2021,9 +2021,10 @@ public:
         r.addRectOutline(scX - sep * 0.5f - rotR - 14.0f, scY - rotR - 12.0f, sep + rotR * 2.0f + 28.0f, rotR * 2.0f + 26.0f, 1.4f, snap.health.snapped ? Color4{ 1.0f, 0.30f, 0.18f, 1.0f } : accent);
         r.addCircle(scX - sep * 0.5f, scY, rotR + 3.0f, COL_CAVITY, 28);
         r.addCircle(scX + sep * 0.5f, scY, rotR + 3.0f, COL_CAVITY, 28);
-        float mAng = static_cast<float>(snap.turboAngleRad);
+        float fAng = -static_cast<float>(snap.turboAngleRad) + 0.314f;
+        float mAng = static_cast<float>(snap.turboAngleRad) * (5.0f / 3.0f);
         drawTwinScrewRotor(r, scX - sep * 0.5f, scY, rotR, mAng, 3, { 0.84f, 0.88f, 0.94f, 1.0f });
-        drawTwinScrewRotor(r, scX + sep * 0.5f, scY, rotR, -mAng * (3.0f / 5.0f) + 0.314f, 5, accent);
+        drawTwinScrewRotor(r, scX + sep * 0.5f, scY, rotR, fAng, 5, accent);
         const char* zoomScHdr = snap.health.snapped
             ? "SUPERCHARGER BELT BROKEN (NA FALLBACK)"
             : (snap.highBoostMode ? "IHI 2.70L REDEYE TWIN-SCREW" : "IHI 2.38L TWIN-SCREW SUPERCHARGER");
