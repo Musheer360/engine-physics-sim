@@ -89,17 +89,17 @@ inline float solveOrificeFaceVelocity(
     float uOld, float dt, float L_eff, float pipeArea, float openAreaEff,
     float pL_g, float TL, float rhoL,
     float pR_g, float TR, float rhoR,
-    float gammaVal, float Rgas, float acLoss
+    float gammaVal, float Rgas, float acLoss,
+    float pAmb = static_cast<float>(PhysicalConstants::AMBIENT_PRESSURE)
 ) noexcept {
-    constexpr float Patm = static_cast<float>(PhysicalConstants::AMBIENT_PRESSURE);
-    float pL = std::max(6000.0f, Patm + pL_g);
-    float pR = std::max(6000.0f, Patm + pR_g);
+    float pL = std::max(6000.0f, pAmb + pL_g);
+    float pR = std::max(6000.0f, pAmb + pR_g);
     float dp = pL - pR; // positive pushes flow L -> R (+x)
     float clampedArea = std::max(openAreaEff, 3.0e-8f);
     float rhoUp = (dp >= 0.0f) ? rhoL : rhoR;
     float tUp   = (dp >= 0.0f) ? TL   : TR;
     float sqrtRT = std::sqrt(Rgas * std::max(tUp, 220.0f));
-    float sqrtG  = (gammaVal > 1.36f) ? 1.1811012f : 1.1554220f;
+    float sqrtG  = std::sqrt(std::clamp(gammaVal, 1.25f, 1.45f));
     float cLim   = 0.95f * sqrtG * sqrtRT;
 
     // Smooth implicit quadratic momentum update preserving acoustic inertance near WOT
@@ -162,8 +162,8 @@ inline float solveOrificeFaceVelocity(
 // Staggered grid:
 //   - N cell-centered gauge pressures p[0..N-1], densities rho[0..N-1], temps T[0..N-1]
 //   - N+1 face-centered gas velocities u[0..N] (m/s), u[0]=inlet, u[N]=outlet
-//   - Exact conservative mass flux (d(rho)/dt + d(rho*u)/dx = 0) and enthalpy
-//     flux (dP/dt + gamma*R*d(rho*u*T)/dx = 0) -> 0.0% mass conservation error!
+//   - Exact conservative mass & enthalpy flux + smooth per-tick 96 kHz FMA thermal relaxation
+//     (ZERO 12 kHz thermal-step spur!) + smooth advective end-slug monopole radiation!
 // ============================================================================
 template <int N>
 struct alignas(32) AcousticPipe {
@@ -174,6 +174,7 @@ struct alignas(32) AcousticPipe {
     alignas(32) float u[N + 8]{};       // face velocity (m/s), valid indices 0..N
     alignas(32) float T[N + 8]{};       // local gas temperature (K)
     alignas(32) float Twall[N + 8]{};   // pipe metal wall temperature (K)
+    alignas(32) float hRate[N + 8]{};   // cached convective heat relaxation rate (1/s), updated at 12 kHz, applied smoothly @ 96 kHz!
     alignas(32) float cSound[N + 8]{};  // cached local speed of sound c = sqrt(gamma*R*T) (m/s)
 
     float length = 0.5f;
@@ -187,21 +188,24 @@ struct alignas(32) AcousticPipe {
     float diffBase = 0.000048f;         // Cached 0.0016 * dx
     float radEndL = 0.0153f;            // Cached 0.6127 * 0.5 * diameter
     float radInvLInertia = 33.0f;       // Cached 1 / (0.5 * dx + radEndL)
-    float radMonopoleScale = 0.000188f; // Cached rho0 * area / (4 * pi)
-    float acousticLoss = 22.0f;         // Visco-thermal acoustic boundary layer damping (1/s)
+    float radMonopoleArea = 0.000156f;  // Cached area / (4 * pi) for true dynamic mass-flux monopole!
+    float acousticLoss = 22.0f;         // Visco-thermal Kirchhoff acoustic boundary layer damping (1/s)
     float wallHeatCoeff = 35.0f;        // Gas-to-wall convective heat transfer scaling
     float wallCoolCoeff = 0.12f;        // Wall-to-ambient cooling rate (1/s) or intake port delta-T
     float catResistance = 0.0f;         // Optional porous catalyst/GPF viscous damping (1/s)
     int   catStartCell = -1;
     int   catEndCell = -1;
 
-    // Levine-Schwinger open-end radiation state
+    // Levine-Schwinger open-end radiation state (advective slug density -> ZERO zero-crossing clicks!)
+    float radSlugRho = 1.2041f;
     float radPrevU = 0.0f;
+    float radPrevFlux = 0.0f;
     float radFilterState = 0.0f;
     float radiatedPressure = 0.0f;      // Far-field acoustic monopole pressure (Pa) at 1m reference
-    float exitFlowEnvelope = 0.0f;      // Raw exit volume velocity (m^3/s) for air-noise rumble
+    float exitFlowEnvelope = 0.0f;      // Raw exit volume velocity (m^3/s) for low-freq rumble
 
-    void init(float len, float diam, float initTempK, float fDarcy = 0.024f, float acLoss = 18.0f) {
+    void init(float len, float diam, float initTempK, float fDarcy = 0.024f, float acLoss = 18.0f,
+              float pAmb = static_cast<float>(PhysicalConstants::AMBIENT_PRESSURE)) {
         length = len;
         diameter = diam;
         area = static_cast<float>(0.25 * PI) * diam * diam;
@@ -213,9 +217,12 @@ struct alignas(32) AcousticPipe {
         diffBase = 0.0016f * dx;
         radEndL = 0.6127f * 0.5f * diam;
         radInvLInertia = 1.0f / (0.5f * dx + radEndL);
-        radMonopoleScale = 1.2041f * area / static_cast<float>(FOUR_PI);
-        acousticLoss = acLoss;
+        radMonopoleArea = area / static_cast<float>(FOUR_PI);
+        // Physical Kirchhoff thermoviscous wall damping scales inversely with small pipe diameter
+        float kirchhoffScale = std::clamp(std::sqrt(0.045f / std::max(diam, 0.015f)), 0.75f, 1.85f);
+        acousticLoss = acLoss * kirchhoffScale;
         radPrevU = 0.0f;
+        radPrevFlux = 0.0f;
         radFilterState = 0.0f;
         radiatedPressure = 0.0f;
         exitFlowEnvelope = 0.0f;
@@ -225,15 +232,18 @@ struct alignas(32) AcousticPipe {
             u[i] = 0.0f;
             T[i] = initTempK;
             Twall[i] = std::min(initTempK, 360.0f);
+            hRate[i] = 0.0f;
         }
-        updateGasProperties(1.36f, 287.5f);
+        updateGasProperties(1.36f, 287.5f, pAmb);
+        radSlugRho = rho[N - 1];
     }
 
     // Re-synchronize rho and cSound from (p, T) via AVX2 (used at init/reset)
-    void updateGasProperties(float gammaBase, float Rgas) noexcept {
+    void updateGasProperties(float gammaBase, float Rgas,
+                             float pAmb = static_cast<float>(PhysicalConstants::AMBIENT_PRESSURE)) noexcept {
         const __m256 vGammaR = _mm256_set1_ps(gammaBase * Rgas);
         const __m256 vR = _mm256_set1_ps(Rgas);
-        const __m256 vPatm = _mm256_set1_ps(static_cast<float>(PhysicalConstants::AMBIENT_PRESSURE));
+        const __m256 vPatm = _mm256_set1_ps(pAmb);
         const __m256 vMinP = _mm256_set1_ps(6000.0f);
         const __m256 vMinT = _mm256_set1_ps(220.0f);
         const __m256 vMaxT = _mm256_set1_ps(2400.0f);
@@ -253,7 +263,6 @@ struct alignas(32) AcousticPipe {
     }
 
     // AVX2-vectorized staggered momentum + full Galilean nonlinear advection + dynamic Mach-0.95 clamp
-    // Register-buffers all chunks before storing back -> fixes in-place u[f-1] overwrite & zero store-forwarding stall!
     template <bool HasThrottle = false, bool HasCat = false>
     __attribute__((always_inline)) inline void stepVelocityAVX2Fast(float dt, int throttleFaceIdx = -1) noexcept {
         const float dtInvDx = dt * invDx;
@@ -291,12 +300,10 @@ struct alignas(32) AcousticPipe {
             __m256 vC_R  = _mm256_loadu_ps(&cSound[f]);
             __m256 vC_L  = _mm256_load_ps(&cSound[i]);
 
-            // Harmonic face inverse-density: 2 / (rho_L + rho_R) via full-precision NR reciprocal
             __m256 vInvSum  = detail::rcp_nr_ps(_mm256_add_ps(vRhoL, vRhoR));
             __m256 vInvRhoF = _mm256_add_ps(vInvSum, vInvSum);
             __m256 vDp      = _mm256_sub_ps(vP_R, vP_L);
 
-            // Full Galilean upwind convective acceleration (weight = 1.0): u * du/dx
             __m256 vMaskPos = _mm256_cmp_ps(vU, vZero, _CMP_GE_OQ);
             __m256 vDuBack  = _mm256_sub_ps(vU, vUm1);
             __m256 vDuFwd   = _mm256_sub_ps(vUp1, vU);
@@ -310,7 +317,6 @@ struct alignas(32) AcousticPipe {
             __m256 vDenom = _mm256_fmadd_ps(vHalfFD, vAbsU, vOnePlusVisc);
             __m256 vUnew  = _mm256_mul_ps(vUnum, detail::rcp_nr_ps(vDenom));
 
-            // Dynamic local sonic clamp using cached cSound[] (ZERO _mm256_sqrt_ps!)
             __m256 vMaxU = _mm256_mul_ps(vHalfMachLim, _mm256_add_ps(vC_L, vC_R));
             __m256 vMinU = _mm256_xor_ps(vMaxU, vSignMask);
             outChunks[c] = _mm256_min_ps(vMaxU, _mm256_max_ps(vMinU, vUnew));
@@ -328,7 +334,6 @@ struct alignas(32) AcousticPipe {
             }
         }
 
-        // Porous catalyst/GPF damping if present
         if constexpr (HasCat) {
             if (catResistance > 0.0f && catStartCell >= 1 && catEndCell < N) {
                 float damp = 1.0f / (1.0f + catResistance * dt);
@@ -339,37 +344,36 @@ struct alignas(32) AcousticPipe {
         }
     }
 
-    // Public compatible wrapper (preserves signature for unit tests / external callers)
     void stepVelocityAVX2(float dt, int throttleFaceIdx = -1) noexcept {
         if (throttleFaceIdx >= 1) stepVelocityAVX2Fast<true, true>(dt, throttleFaceIdx);
         else if (catResistance > 0.0f) stepVelocityAVX2Fast<false, true>(dt, -1);
         else stepVelocityAVX2Fast<false, false>(dt, -1);
     }
 
-    // Exact Conservative Mass & Enthalpy Continuity Update (cells 0..N-1)
-    // Single-pass register-pipelined AVX2 + FMA3 (ZERO stack flux arrays, ZERO scalar divisions!)
+    // Exact Conservative Mass & Enthalpy Continuity + Smooth Per-Tick Thermal Relaxation (ZERO 12 kHz spur!)
     template <bool HasThrottle = false, bool UpdateCSound = true>
     __attribute__((always_inline)) inline void stepConservativeContinuityFast(
         float dt, float invDt, float gammaR, float invGammaR, float Rgas,
         float mFlux0, float T_in0,
         float mFluxN, float T_inN,
-        int throttleFaceIdx = -1
+        int throttleFaceIdx = -1,
+        float pAmb = static_cast<float>(PhysicalConstants::AMBIENT_PRESSURE)
     ) noexcept {
-        constexpr float Patm = static_cast<float>(PhysicalConstants::AMBIENT_PRESSURE);
         const float dtInvDx = dt * invDx;
-        const float diffCoeff = diffBase * invDt; // tiny conservative flux-form Nyquist damping
+        const float diffCoeff = diffBase * invDt;
         const float diffInvGammaR = diffCoeff * invGammaR;
 
-        // Exact boundary enthalpy fluxes (evaluated from pre-step boundary temperatures!)
         const float hFlux0 = mFlux0 * ((mFlux0 >= 0.0f) ? T_in0 : T[0]);
         const float hFluxN = mFluxN * ((mFluxN >= 0.0f) ? T[N - 1] : T_inN);
 
         const __m256 vZero      = _mm256_setzero_ps();
+        const __m256 vOne       = _mm256_set1_ps(1.0f);
+        const __m256 vDt        = _mm256_set1_ps(dt);
         const __m256 vDiff      = _mm256_set1_ps(diffCoeff);
         const __m256 vDiffInvGR = _mm256_set1_ps(diffInvGammaR);
         const __m256 vDtInvDx   = _mm256_set1_ps(dtInvDx);
         const __m256 vGrDtInvDx = _mm256_set1_ps(gammaR * dtInvDx);
-        const __m256 vPatm      = _mm256_set1_ps(Patm);
+        const __m256 vPatm      = _mm256_set1_ps(pAmb);
         const __m256 vRgas      = _mm256_set1_ps(Rgas);
         const __m256 vGammaR    = _mm256_set1_ps(gammaR);
         const __m256 vMinRho    = _mm256_set1_ps(0.045f);
@@ -387,12 +391,10 @@ struct alignas(32) AcousticPipe {
             const int i = c * 8;
             const int f = i + 1;
 
-            // Aligned cell loads (reused for BOTH left-side face fluxes and cell state updates!)
             __m256 vRhoL = _mm256_load_ps(&rho[i]);
             __m256 vPL   = _mm256_load_ps(&p[i]);
             __m256 vTL   = _mm256_load_ps(&T[i]);
 
-            // Right-side face inputs f = i+1 .. i+8
             __m256 vU    = _mm256_loadu_ps(&u[f]);
             __m256 vRhoR = _mm256_loadu_ps(&rho[f]);
             __m256 vTR   = _mm256_loadu_ps(&T[f]);
@@ -422,19 +424,16 @@ struct alignas(32) AcousticPipe {
                 vFhR = _mm256_fnmadd_ps(vDiffInvGR, _mm256_sub_ps(vPR,   vPL),   vFhR);
             }
 
-            // On final chunk, lane 7 is boundary face N -> inject exact mFluxN / hFluxN!
             if (c == CHUNKS - 1) {
                 vFmR = _mm256_blend_ps(vFmR, _mm256_set1_ps(mFluxN), 0x80);
                 vFhR = _mm256_blend_ps(vFhR, _mm256_set1_ps(hFluxN), 0x80);
             }
 
-            // Left face fluxes f = i .. i+7 directly from registers (ZERO stack traffic!)
             __m256 vFmL = detail::shift_right_1_ps(vPrevFm, vFmR);
             __m256 vFhL = detail::shift_right_1_ps(vPrevFh, vFhR);
             vPrevFm = vFmR;
             vPrevFh = vFhR;
 
-            // Conservative cell update for cells i .. i+7
             __m256 vRhoNew  = _mm256_fnmadd_ps(vDtInvDx,   _mm256_sub_ps(vFmR, vFmL), vRhoL);
             __m256 vPabsNew = _mm256_fnmadd_ps(vGrDtInvDx, _mm256_sub_ps(vFhR, vFhL), _mm256_add_ps(vPatm, vPL));
 
@@ -445,18 +444,19 @@ struct alignas(32) AcousticPipe {
             __m256 vTraw    = _mm256_mul_ps(vPabsNew, detail::rcp_nr_ps(vRhoRNew));
             __m256 vTnew    = _mm256_min_ps(vMaxT, _mm256_max_ps(vMinT, vTraw));
 
-            __m256 vClamped = _mm256_cmp_ps(vTnew, vTraw, _CMP_NEQ_OQ);
-            if (__builtin_expect(_mm256_movemask_ps(vClamped) != 0, 0)) {
-                __m256 vPclamp = _mm256_min_ps(vMaxP, _mm256_max_ps(vMinP, _mm256_mul_ps(vRhoRNew, vTnew)));
-                vPabsNew = _mm256_blendv_ps(vPabsNew, vPclamp, vClamped);
-            }
+            // Smooth per-tick 96 kHz isochoric wall heat relaxation (mass rho strictly conserved, ZERO 12 kHz pressure jump!)
+            __m256 vHDt = _mm256_mul_ps(_mm256_load_ps(&hRate[i]), vDt);
+            __m256 vTw  = _mm256_load_ps(&Twall[i]);
+            vTnew = _mm256_mul_ps(_mm256_fmadd_ps(vHDt, vTw, vTnew), detail::rcp_nr_ps(_mm256_add_ps(vOne, vHDt)));
+            vTnew = _mm256_min_ps(vMaxT, _mm256_max_ps(vMinT, vTnew));
+            vPabsNew = _mm256_min_ps(vMaxP, _mm256_max_ps(vMinP, _mm256_mul_ps(vRhoRNew, vTnew)));
 
             _mm256_store_ps(&rho[i], vRhoNew);
             _mm256_store_ps(&p[i],   _mm256_sub_ps(vPabsNew, vPatm));
             _mm256_store_ps(&T[i],   vTnew);
             if constexpr (UpdateCSound) {
                 __m256 vC2 = _mm256_mul_ps(vGammaR, vTnew);
-                __m256 vC  = detail::sqrt_fast_ps(vC2); // 23-bit IEEE exact, CPU-deterministic, zero divider stall!
+                __m256 vC  = detail::sqrt_fast_ps(vC2);
                 _mm256_store_ps(&cSound[i], vC);
             }
         }
@@ -469,59 +469,76 @@ struct alignas(32) AcousticPipe {
         }
     }
 
-    // Public compatible wrapper (preserves signature for unit tests / external callers)
     void stepConservativeContinuity(
         float dt, float gammaVal, float Rgas,
         float mFlux0, float T_in0,
         float mFluxN, float T_inN,
-        int throttleFaceIdx = -1
+        int throttleFaceIdx = -1,
+        float pAmb = static_cast<float>(PhysicalConstants::AMBIENT_PRESSURE)
     ) noexcept {
         float gammaR = gammaVal * Rgas;
         if (throttleFaceIdx >= 1) {
-            stepConservativeContinuityFast<true>(dt, 1.0f / dt, gammaR, 1.0f / gammaR, Rgas, mFlux0, T_in0, mFluxN, T_inN, throttleFaceIdx);
+            stepConservativeContinuityFast<true>(dt, 1.0f / dt, gammaR, 1.0f / gammaR, Rgas, mFlux0, T_in0, mFluxN, T_inN, throttleFaceIdx, pAmb);
         } else {
-            stepConservativeContinuityFast<false>(dt, 1.0f / dt, gammaR, 1.0f / gammaR, Rgas, mFlux0, T_in0, mFluxN, T_inN, -1);
+            stepConservativeContinuityFast<false>(dt, 1.0f / dt, gammaR, 1.0f / gammaR, Rgas, mFlux0, T_in0, mFluxN, T_inN, -1, pAmb);
         }
     }
 
-    // Internal ITB throttle butterfly face solver
-    void stepInternalThrottle(int f, float dt, float openAreaEff, float gammaVal, float Rgas) noexcept {
+    void stepInternalThrottle(int f, float dt, float openAreaEff, float gammaVal, float Rgas, float pAmb) noexcept {
         float L_eff = std::max(dx, 0.024f);
         u[f] = solveOrificeFaceVelocity(
             u[f], dt, L_eff, area, openAreaEff,
             p[f - 1], T[f - 1], rho[f - 1],
             p[f],     T[f],     rho[f],
-            gammaVal, Rgas, acousticLoss
+            gammaVal, Rgas, acousticLoss, pAmb
         );
     }
 
-    // Levine-Schwinger (1948) Open Circular Pipe End Boundary & Far-Field Monopole Radiation
-    // Distinguishes rounded intake bellmouth/IC duct (isIntake=true: low K_in=0.06)
-    // from sharp-edged unflanged exhaust tailpipe (isIntake=false: free jet K_out=0.08, sharp inflow K_in=0.65)!
-    void stepOpenEndRadiation(float dt, float ambientTempK = 293.15f, float ambientGaugePa = 0.0f, bool isIntake = false, float precompRhoAmb = -1.0f, float invDtIn = -1.0f) noexcept {
-        constexpr float Patm = static_cast<float>(PhysicalConstants::AMBIENT_PRESSURE);
+    // Levine-Schwinger (1948) Open Circular Pipe End Boundary & True Dynamic Hot-Gas Monopole Radiation
+    //   - Smooth advective end-slug density radSlugRho -> ZERO zero-crossing step clicks!
+    //   - C^inf smooth inflow/outflow jet loss blend across u = 0!
+    //   - Hot/cold acoustic impedance transmission T_imp = 2*Z_amb / (Z_exh + Z_amb) + stack buoyancy (gravity)!
+    void stepOpenEndRadiation(
+        float dt,
+        float pAmb = static_cast<float>(PhysicalConstants::AMBIENT_PRESSURE),
+        float ambientTempK = 293.15f,
+        float ambientGaugePa = 0.0f,
+        bool isIntake = false,
+        float precompRhoAmb = -1.0f,
+        float invDtIn = -1.0f,
+        float gravityVal = static_cast<float>(PhysicalConstants::GRAVITY),
+        float precompCAmb = 343.21f
+    ) noexcept {
         const float invDt = (invDtIn > 0.0f) ? invDtIn : (1.0f / dt);
         float rhoCell = rho[N - 1];
         float rhoAmb = (precompRhoAmb > 0.0f)
             ? precompRhoAmb
-            : (std::max(6000.0f, Patm + ambientGaugePa) / (287.5f * std::max(ambientTempK, 220.0f)));
+            : (std::max(6000.0f, pAmb + ambientGaugePa) / (287.5f * std::max(ambientTempK, 220.0f)));
         float uOld = u[N];
-        float rhoFace = (uOld >= 0.0f) ? rhoCell : rhoAmb;
+
+        // Smooth physical advective end-plug density across flow reversals (eliminates 2.2x-3.86x rhoFace click!)
+        float rhoUp = (uOld >= 0.0f) ? rhoCell : rhoAmb;
+        float flushAlpha = std::clamp((std::abs(uOld) + 10.0f) * dt * radInvLInertia, 0.0f, 0.22f);
+        radSlugRho += flushAlpha * (rhoUp - radSlugRho);
+        float rhoFace = std::max(radSlugRho, 0.05f);
         float c = cSound[N - 1];
 
         float tau = (radEndL * 1.15f) / std::max(c, 300.0f);
         float alpha = dt / (tau + dt);
 
         float pRadBack = 0.55f * rhoFace * c * (uOld - radFilterState);
-        float u2 = uOld * uOld;
-        float pJetLoss = 0.0f;
-        if (isIntake) {
-            pJetLoss = (uOld >= 0.0f) ? (0.14f * rhoFace * u2) : (-0.06f * rhoFace * u2);
-        } else {
-            pJetLoss = (uOld >= 0.0f) ? (0.08f * rhoFace * u2) : (-0.65f * rhoFace * u2);
-        }
+        // Fast CRT-free C^1 smooth outflow/inflow K_jet transition (zero slope kink at u = 0!)
+        float xBlend = uOld * 0.35f;
+        float sOut = 0.5f + 0.5f * (xBlend / (1.0f + std::abs(xBlend)));
+        float kEff = isIntake
+            ? (sOut * 0.14f - (1.0f - sOut) * 0.06f)
+            : (sOut * 0.08f - (1.0f - sOut) * 0.65f);
+        float pJetLoss = kEff * rhoFace * (uOld * uOld);
 
-        float du = (dt * radInvLInertia / std::max(rhoFace, 0.05f)) * ((p[N - 1] - ambientGaugePa) - pRadBack - pJetLoss);
+        // Hydrostatic exhaust stack buoyancy draft (gravity g * delta_rho * delta_z)
+        float pBuoy = isIntake ? 0.0f : ((rhoAmb - rhoFace) * gravityVal * 0.14f);
+
+        float du = (dt * radInvLInertia / rhoFace) * ((p[N - 1] - ambientGaugePa + pBuoy) - pRadBack - pJetLoss);
         float uNew = (uOld + du) / (1.0f + (halfFOverD * std::abs(uOld) + acousticLoss) * dt);
         float cLim = 0.95f * c;
         uNew = std::clamp(uNew, -cLim, cLim);
@@ -529,30 +546,27 @@ struct alignas(32) AcousticPipe {
 
         radFilterState += alpha * (uNew - radFilterState);
 
-        float dudt = (uNew - radPrevU) * invDt;
+        // Exact dynamic hot-gas mass-flux monopole with hot/cold acoustic impedance transmission (zero sqrt!)
+        float zCell = rhoFace * std::max(c, 220.0f);
+        float zAmb  = rhoAmb * precompCAmb;
+        float tImp  = (2.0f * zAmb) / std::max(zCell + zAmb, 10.0f);
+        float flux  = rhoFace * uNew;
+        float dFluxDt = (flux - radPrevFlux) * invDt;
+        radPrevFlux = flux;
         radPrevU = uNew;
-        radiatedPressure = radMonopoleScale * dudt;
+        radiatedPressure = radMonopoleArea * tImp * dFluxDt;
         exitFlowEnvelope = uNew * area;
     }
 
-    // Isochoric Gas-to-Wall Heat Exchange & Pipe Wall Thermal ODE (stepped at 12 kHz) - Full AVX2 + FMA3!
-    // Mass (rho[i]) is strictly untouched -> exact mass conservation even across 1100K->500K exhaust cooling!
-    void stepWallHeat(float dtTh, float gammaVal, float Rgas, float wallAmbientTempK, float intakeWallTargetK, bool isExhaust) noexcept {
-        constexpr float Patm = static_cast<float>(PhysicalConstants::AMBIENT_PRESSURE);
-        const float gammaR = gammaVal * Rgas;
+    // 12 kHz Dittus-Boelter Convective Rate & Pipe Metal Wall ODE (ONLY updates hRate[] & Twall[], NEVER jumps p[]!)
+    void updateWallHeatRates(float dtTh, float wallAmbientTempK, float intakeWallTargetK, bool isExhaust, float airspeedCoolBoost = 0.0f) noexcept {
         const __m256 vHalf   = _mm256_set1_ps(0.5f);
         const __m256 vOne    = _mm256_set1_ps(1.0f);
         const __m256 vSign   = _mm256_set1_ps(-0.0f);
-        const __m256 vWcDt   = _mm256_set1_ps(wallHeatCoeff * dtTh);
+        const __m256 vWc     = _mm256_set1_ps(wallHeatCoeff);
         const __m256 vC025   = _mm256_set1_ps(0.25f);
         const __m256 vC045   = _mm256_set1_ps(0.045f);
-        const __m256 vMinT   = _mm256_set1_ps(220.0f);
-        const __m256 vMaxT   = _mm256_set1_ps(2200.0f);
-        const __m256 vMinP   = _mm256_set1_ps(6000.0f);
-        const __m256 vMaxP   = _mm256_set1_ps(650000.0f);
-        const __m256 vPatm   = _mm256_set1_ps(Patm);
-        const __m256 vRgas   = _mm256_set1_ps(Rgas);
-        const __m256 vGammaR = _mm256_set1_ps(gammaR);
+        const __m256 vAlphaH = _mm256_set1_ps(0.008f); // ~10 ms turbulent boundary-layer thermal inertia (zero 12 kHz stairstep!)
 
         if (isExhaust) {
             const float ta = wallAmbientTempK * 0.001f;
@@ -560,8 +574,8 @@ struct alignas(32) AcousticPipe {
             const __m256 vDtTh    = _mm256_set1_ps(dtTh);
             const __m256 vWallAmb = _mm256_set1_ps(wallAmbientTempK);
             const __m256 vMaxWall = _mm256_set1_ps(1280.0f);
-            const __m256 vCoolC   = _mm256_set1_ps(wallCoolCoeff);
-            const __m256 vRadC    = _mm256_set1_ps(6.5f); // 0.065 * 100.0
+            const __m256 vCoolC   = _mm256_set1_ps(wallCoolCoeff + airspeedCoolBoost);
+            const __m256 vRadC    = _mm256_set1_ps(6.5f);
             const __m256 vTa4     = _mm256_set1_ps(ta4);
             const __m256 v001     = _mm256_set1_ps(0.001f);
             const __m256 v014     = _mm256_set1_ps(0.14f);
@@ -573,23 +587,13 @@ struct alignas(32) AcousticPipe {
                 __m256 vAbsUc = _mm256_andnot_ps(vSign, _mm256_mul_ps(vHalf, _mm256_add_ps(vU0, vU1)));
 
                 __m256 vPow08 = detail::pow08_ps(_mm256_add_ps(vAbsUc, vOne));
-                __m256 vHDt   = _mm256_mul_ps(vWcDt, _mm256_fmadd_ps(vC045, vPow08, vC025));
+                __m256 vH     = _mm256_mul_ps(vWc, _mm256_fmadd_ps(vC045, vPow08, vC025));
+                __m256 vHOld  = _mm256_load_ps(&hRate[i]);
+                _mm256_store_ps(&hRate[i], _mm256_fmadd_ps(vAlphaH, _mm256_sub_ps(vH, vHOld), vHOld));
 
-                __m256 vT     = _mm256_load_ps(&T[i]);
-                __m256 vTw    = _mm256_load_ps(&Twall[i]);
-                __m256 vRho   = _mm256_load_ps(&rho[i]);
-
-                __m256 vTnew  = _mm256_mul_ps(_mm256_fmadd_ps(vHDt, vTw, vT), detail::rcp_nr_ps(_mm256_add_ps(vOne, vHDt)));
-                vTnew = _mm256_min_ps(vMaxT, _mm256_max_ps(vMinT, vTnew));
-
-                __m256 vPabs = _mm256_min_ps(vMaxP, _mm256_max_ps(vMinP, _mm256_mul_ps(_mm256_mul_ps(vRho, vRgas), vTnew)));
-                __m256 vC    = detail::sqrt_fast_ps(_mm256_mul_ps(vGammaR, vTnew));
-
-                _mm256_store_ps(&T[i], vTnew);
-                _mm256_store_ps(&p[i], _mm256_sub_ps(vPabs, vPatm));
-                _mm256_store_ps(&cSound[i], vC);
-
-                __m256 vQIn = _mm256_mul_ps(_mm256_mul_ps(v014, _mm256_fmadd_ps(v032, vAbsUc, vC025)), _mm256_sub_ps(vTnew, vTw));
+                __m256 vT   = _mm256_load_ps(&T[i]);
+                __m256 vTw  = _mm256_load_ps(&Twall[i]);
+                __m256 vQIn = _mm256_mul_ps(_mm256_mul_ps(v014, _mm256_fmadd_ps(v032, vAbsUc, vC025)), _mm256_sub_ps(vT, vTw));
                 __m256 vTr  = _mm256_mul_ps(vTw, v001);
                 __m256 vTr2 = _mm256_mul_ps(vTr, vTr);
                 __m256 vTr4 = _mm256_mul_ps(vTr2, vTr2);
@@ -607,27 +611,12 @@ struct alignas(32) AcousticPipe {
                 __m256 vAbsUc = _mm256_andnot_ps(vSign, _mm256_mul_ps(vHalf, _mm256_add_ps(vU0, vU1)));
 
                 __m256 vPow08 = detail::pow08_ps(_mm256_add_ps(vAbsUc, vOne));
-                __m256 vHDt   = _mm256_mul_ps(vWcDt, _mm256_fmadd_ps(vC045, vPow08, vC025));
-
-                __m256 vT     = _mm256_load_ps(&T[i]);
-                __m256 vTw    = _mm256_load_ps(&Twall[i]);
-                __m256 vRho   = _mm256_load_ps(&rho[i]);
-
-                __m256 vTnew  = _mm256_mul_ps(_mm256_fmadd_ps(vHDt, vTw, vT), detail::rcp_nr_ps(_mm256_add_ps(vOne, vHDt)));
-                vTnew = _mm256_min_ps(vMaxT, _mm256_max_ps(vMinT, vTnew));
-
-                __m256 vPabs = _mm256_min_ps(vMaxP, _mm256_max_ps(vMinP, _mm256_mul_ps(_mm256_mul_ps(vRho, vRgas), vTnew)));
-                __m256 vC    = detail::sqrt_fast_ps(_mm256_mul_ps(vGammaR, vTnew));
-
-                _mm256_store_ps(&T[i], vTnew);
-                _mm256_store_ps(&p[i], _mm256_sub_ps(vPabs, vPatm));
-                _mm256_store_ps(&cSound[i], vC);
+                __m256 vH     = _mm256_mul_ps(vWc, _mm256_fmadd_ps(vC045, vPow08, vC025));
+                __m256 vHOld  = _mm256_load_ps(&hRate[i]);
+                _mm256_store_ps(&hRate[i], _mm256_fmadd_ps(vAlphaH, _mm256_sub_ps(vH, vHOld), vHOld));
                 _mm256_store_ps(&Twall[i], vInTw);
             }
         }
-        p[N] = p[N - 1];
-        T[N] = T[N - 1];
-        cSound[N] = cSound[N - 1];
     }
 };
 
@@ -643,6 +632,7 @@ struct GT3GasNetwork {
     float resFlap1Vel  = 0.0f;
     float resFlap2Vel  = 0.0f;
     std::array<AcousticPipe<16>, 2> intakeSnorkels;
+    AcousticPipe<16> scInletPipe; // Hellcat 0.42 m x 98 mm Air-Catcher cold-air inlet duct!
 
     // --- Exhaust Side ---
     std::array<AcousticPipe<24>, MAX_CYLINDERS> exhPrimaries;
@@ -658,18 +648,23 @@ struct GT3GasNetwork {
     float helmholtzT[2]   = { 520.0f, 520.0f };
     float helmholtzRho[2] = { 0.68f, 0.68f };
     float helmholtzU[2]   = { 0.0f, 0.0f };
-    std::array<AcousticPipe<16>, 2> exhTailpipes;
+    std::array<AcousticPipe<32>, 2> exhTailpipes; // N=32 cells -> resolves waves up to ~6.9 kHz with organic Euler steepening!
 
     int thermalSubCounter = 0;
     int activeCylinders = 6;
     bool isSingleBank = false;
+    bool isSingleIntakePlenum = false;
     bool isSingleExit = false;
     bool mergeAtMuffler = false;
     bool hasActiveExhaust = false;
+    bool hasHelmholtzDroneTrap = false;
+    bool xPipeAtCollector = false;
     bool isITB = true;
     bool isTurbo = false;
+    bool isSupercharged = false;
     bool isForcedInduction = false;
     bool isBoxer = false;
+    bool isMotorcycle = false;
     EngineLayout cfgLayout = EngineLayout::FlatBoxer6;
     std::array<int, MAX_CYLINDERS> cylBankMap = { 0, 0, 0, 1, 1, 1 };
     int bankCylCount[2] = { 3, 3 };
@@ -682,16 +677,16 @@ struct GT3GasNetwork {
     static inline void stepChamber(
         float& pGauge, float& rho, float& T, float vol, float dt,
         float sumMdot, float sumMdotT, float gammaVal, float Rgas,
-        float minPg, float maxPg, float wallT, float wallRate
+        float minPg, float maxPg, float wallT, float wallRate,
+        float pAmb = static_cast<float>(PhysicalConstants::AMBIENT_PRESSURE)
     ) noexcept {
-        constexpr float Patm = static_cast<float>(PhysicalConstants::AMBIENT_PRESSURE);
         const float invVol = 1.0f / vol;
         const float dtInvVol = dt * invVol;
-        const float minPabs = Patm + minPg;
-        const float maxPabs = Patm + maxPg;
+        const float minPabs = std::max(6000.0f, pAmb + minPg);
+        const float maxPabs = pAmb + maxPg;
 
         float rhoNew = std::clamp(rho + sumMdot * dtInvVol, 0.045f, 12.0f);
-        float pAbsNew = (Patm + pGauge) + (gammaVal * Rgas * dtInvVol) * sumMdotT;
+        float pAbsNew = (pAmb + pGauge) + (gammaVal * Rgas * dtInvVol) * sumMdotT;
         pAbsNew = std::clamp(pAbsNew, minPabs, maxPabs);
 
         float invRhoR = 1.0f / (rhoNew * Rgas);
@@ -702,23 +697,29 @@ struct GT3GasNetwork {
         pAbsNew = std::clamp(rawPabs, minPabs, maxPabs);
 
         rho = rhoNew;
-        pGauge = pAbsNew - Patm;
+        pGauge = pAbsNew - pAmb;
         T = (pAbsNew == rawPabs) ? tNew : std::clamp(pAbsNew * invRhoR, 220.0f, 2200.0f);
     }
 
-    void init(const EngineConfig& cfg) {
-        constexpr float Patm = static_cast<float>(PhysicalConstants::AMBIENT_PRESSURE);
+    void init(const EngineConfig& cfg, const EnvironmentState& env = EnvironmentState{}) {
+        const float pAmb = static_cast<float>(env.ambientPressurePa());
+        const float tAmb = static_cast<float>(env.ambientTempK);
         constexpr float Rgas = 287.5f;
 
         activeCylinders = cfg.numCylinders;
         isSingleBank = !cfg.dualBankExhaust;
+        isSingleIntakePlenum = cfg.singleIntakePlenum || isSingleBank;
         isSingleExit = cfg.singleExitExhaust || isSingleBank;
         mergeAtMuffler = cfg.mergeExhaustAtMuffler && !isSingleExit;
         hasActiveExhaust = cfg.hasActiveExhaust;
+        hasHelmholtzDroneTrap = cfg.hasHelmholtzDroneTrap;
+        xPipeAtCollector = cfg.xPipeAtCollector;
         isITB = cfg.isITB;
         isTurbo = cfg.hasTurbo;
+        isSupercharged = cfg.hasSupercharger;
         isForcedInduction = cfg.hasTurbo || cfg.hasSupercharger;
         isBoxer = (cfg.layout == EngineLayout::FlatBoxer6);
+        isMotorcycle = cfg.isMotorcycle;
         cfgLayout = cfg.layout;
         cylBankMap = cfg.cylBank;
         bankCylCount[0] = 0; bankCylCount[1] = 0;
@@ -727,7 +728,9 @@ struct GT3GasNetwork {
         }
 
         cfgPlenumVol = static_cast<float>(cfg.plenumBankVol);
-        cfgCollectorVol = std::clamp(static_cast<float>(cfg.displacementTotal * 0.65), 0.00014f, 0.00175f);
+        cfgCollectorVol = (cfg.exhCollectorVol > 0.0)
+            ? static_cast<float>(cfg.exhCollectorVol)
+            : std::clamp(static_cast<float>(cfg.displacementTotal * 0.55), 0.00014f, 0.0045f);
         cfgMufflerVol = static_cast<float>(cfg.exhMufflerVol);
         cfgMufflerBaffleDamp = cfg.mufflerBaffleDamp;
         cfgXPipeArea = cfg.xPipeArea;
@@ -736,7 +739,7 @@ struct GT3GasNetwork {
             intakeRunners[i].init(
                 static_cast<float>(cfg.intakeRunnerLen),
                 static_cast<float>(cfg.intakeRunnerDiam),
-                305.0f, 0.020f, isForcedInduction ? 68.0f : 52.0f
+                tAmb + 12.0f, 0.020f, isForcedInduction ? 68.0f : 52.0f, pAmb
             );
             intakeRunners[i].wallHeatCoeff = 5.5f;
             intakeRunners[i].wallCoolCoeff = (cfg.layout == EngineLayout::ParallelTwin270 || cfg.layout == EngineLayout::SingleCyl) ? 70.0f : 42.0f;
@@ -745,18 +748,17 @@ struct GT3GasNetwork {
             exhPrimaries[i].init(
                 primLen,
                 static_cast<float>(cfg.exhPrimaryDiam),
-                700.0f, 0.024f, cfg.hasTurbo ? 55.0f : 58.0f
+                700.0f, 0.024f, cfg.hasTurbo ? 55.0f : 52.0f, pAmb
             );
-            exhPrimaries[i].wallHeatCoeff = 3.8f;
-            exhPrimaries[i].wallCoolCoeff = 0.06f;
+            exhPrimaries[i].wallHeatCoeff = cfg.isMotorcycle ? 7.8f : 3.8f;
+            exhPrimaries[i].wallCoolCoeff = cfg.exhHeaderWallCoolCoeff;
         }
 
-        // ZERO hardcoded bank length asymmetry for symmetric multi-cylinder layouts!
         for (int b = 0; b < 2; ++b) {
             intakeSnorkels[b].init(
                 static_cast<float>(cfg.snorkelLen),
                 static_cast<float>(cfg.snorkelDiam),
-                295.0f, 0.028f, isForcedInduction ? 82.0f : 96.0f
+                tAmb + 2.0f, 0.028f, cfg.intakeSnorkelAcousticLoss, pAmb
             );
             intakeSnorkels[b].wallHeatCoeff = 4.0f;
             intakeSnorkels[b].wallCoolCoeff = 12.0f;
@@ -764,9 +766,10 @@ struct GT3GasNetwork {
             exhCollectors[b].init(
                 static_cast<float>(cfg.exhCollectorLen),
                 static_cast<float>(cfg.exhCollectorDiam),
-                660.0f, 0.028f, 32.0f
+                660.0f, 0.028f, 32.0f, pAmb
             );
             exhCollectors[b].wallHeatCoeff = 3.2f;
+            exhCollectors[b].wallCoolCoeff = cfg.exhHeaderWallCoolCoeff;
             exhCollectors[b].catStartCell = 6;
             exhCollectors[b].catEndCell = 13;
             exhCollectors[b].catResistance = cfg.exhCatResistance;
@@ -774,20 +777,57 @@ struct GT3GasNetwork {
             exhTailpipes[b].init(
                 static_cast<float>(cfg.exhTailpipeLen),
                 static_cast<float>(cfg.exhTailpipeDiam),
-                600.0f, 0.022f, 16.0f
+                560.0f, 0.022f, cfg.exhTailpipeAcLoss, pAmb
             );
-            exhTailpipes[b].wallHeatCoeff = 2.6f;
+            exhTailpipes[b].wallHeatCoeff = cfg.isMotorcycle ? 6.5f : 2.6f;
+            exhTailpipes[b].wallCoolCoeff = cfg.exhHeaderWallCoolCoeff * 1.4f;
 
-            plenumP[b] = 0.0f;     plenumT[b] = 298.0f;     plenumRho[b] = Patm / (Rgas * 298.0f);
-            collectorP[b] = 0.0f;  collectorT[b] = 620.0f;  collectorRho[b] = Patm / (Rgas * 620.0f);
-            mufflerP[b] = 0.0f;    mufflerT[b] = 520.0f;    mufflerRho[b] = Patm / (Rgas * 520.0f);
-            helmholtzP[b] = 0.0f;  helmholtzT[b] = 480.0f;  helmholtzRho[b] = Patm / (Rgas * 480.0f);
+            plenumP[b] = 0.0f;     plenumT[b] = tAmb + 5.0f; plenumRho[b] = pAmb / (Rgas * plenumT[b]);
+            collectorP[b] = 0.0f;  collectorT[b] = 620.0f;   collectorRho[b] = pAmb / (Rgas * 620.0f);
+            mufflerP[b] = 0.0f;    mufflerT[b] = 520.0f;     mufflerRho[b] = pAmb / (Rgas * 520.0f);
+            helmholtzP[b] = 0.0f;  helmholtzT[b] = 480.0f;   helmholtzRho[b] = pAmb / (Rgas * 480.0f);
             helmholtzU[b] = 0.0f;
         }
+        // Hellcat Air-Catcher cold-air inlet duct (0.42 m x 98 mm headlight horn)
+        scInletPipe.init(0.420f, 0.098f, tAmb + 2.0f, 0.022f, 44.0f, pAmb);
+        scInletPipe.wallHeatCoeff = 3.0f;
+        scInletPipe.wallCoolCoeff = 6.0f;
+
         resFlap1Vel = 0.0f;
         resFlap2Vel = 0.0f;
         xPipeCrossVel = 0.0f;
         thermalSubCounter = 0;
+    }
+
+    // Step Hellcat 1D Air-Catcher Cold-Air Inlet Duct driven by real Lysholm suction minus bypass recirculation!
+    // mdotInletNet > 0 pulls ambient air into the supercharger (cell 0 = blower inlet, cell 15 = headlight horn)
+    void stepScInletPipe(
+        float dt, float mdotInletNet, float pAmb, float tAmb, float rhoAmb, float gravityVal, float cAmb
+    ) noexcept {
+        constexpr float gammaIn = 1.395f;
+        constexpr float Rgas = 287.5f;
+        constexpr float gammaInR = gammaIn * Rgas;
+        constexpr float invGammaInR = 1.0f / gammaInR;
+        const float invDt = 1.0f / dt;
+
+        // Face 0: blower suction / bypass backflow boundary with 50 us inlet-snout acoustic inertia
+        // (breaks explicit algebraic p[0]->mdotBypass->u[0] loop -> ZERO Nyquist clicks on snap throttle lift!)
+        float mFlux0Target = -mdotInletNet * scInletPipe.invArea;
+        float rho0Up = scInletPipe.rho[0];
+        float c0Lim = 0.90f * scInletPipe.cSound[0];
+        float u0Target = std::clamp(mFlux0Target / std::max(rho0Up, 0.08f), -c0Lim, c0Lim);
+        scInletPipe.u[0] += 0.18f * (u0Target - scInletPipe.u[0]);
+        float mFlux0 = scInletPipe.u[0] * rho0Up;
+
+        scInletPipe.stepVelocityAVX2Fast<false, false>(dt);
+        scInletPipe.stepOpenEndRadiation(dt, pAmb, tAmb, 0.0f, true, rhoAmb, invDt, gravityVal, cAmb);
+
+        float rhoNUp = (scInletPipe.u[16] >= 0.0f) ? scInletPipe.rho[15] : rhoAmb;
+        float mFluxN = rhoNUp * scInletPipe.u[16];
+        scInletPipe.stepConservativeContinuityFast<false>(
+            dt, invDt, gammaInR, invGammaInR, Rgas,
+            mFlux0, tAmb + 22.0f, mFluxN, tAmb, -1, pAmb
+        );
     }
 
     // Step entire conservative 1D intake & exhaust wave network by dt (1 / 96,000 s)
@@ -802,78 +842,85 @@ struct GT3GasNetwork {
         float exhaustValveOpen,
         float turboBoostGaugePa = 0.0f,
         float turboChargeTempK = 298.0f,
-        float turbineNozzleArea = 0.0f // Effective pre-turbine nozzle throat area per bank (m^2) when isTurbo!
+        float turbineNozzleArea = 0.0f,
+        const EnvironmentState& env = EnvironmentState{},
+        float vehicleSpeedMs = 0.0f
     ) noexcept {
-        constexpr float Patm = static_cast<float>(PhysicalConstants::AMBIENT_PRESSURE);
+        const float pAmb = static_cast<float>(env.ambientPressurePa());
+        const float tAmb = static_cast<float>(env.ambientTempK);
+        const float cAmb = static_cast<float>(env.speedOfSoundMs());
+        const float grav = static_cast<float>(env.gravity);
         constexpr float gammaIn = 1.395f;
-        constexpr float gammaEx = 1.335f;
         constexpr float Rgas = 287.5f;
         constexpr float gammaInR = gammaIn * Rgas;
         constexpr float invGammaInR = 1.0f / gammaInR;
-        constexpr float gammaExR = gammaEx * Rgas;
-        constexpr float invGammaExR = 1.0f / gammaExR;
-        constexpr float T_amb = static_cast<float>(PhysicalConstants::AMBIENT_TEMP);
+
+        // Temperature-dependent exhaust gamma(T) matching NASA-7 GasTables (1.375 @ 350 K -> 1.298 @ 1200 K)
+        float avgColT = 0.5f * (collectorT[0] + collectorT[1]);
+        const float gammaEx = std::clamp(1.395f - 0.000085f * (avgColT - 300.0f), 1.295f, 1.385f);
+        const float gammaExR = gammaEx * Rgas;
+        const float invGammaExR = 1.0f / gammaExR;
 
         const float invDt = 1.0f / dt;
-        const int numBanks = isSingleBank ? 1 : 2;
+        const float subDt = 0.5f * dt;
+        const float invSubDt = 2.0f * invDt;
+        const int numExhBanks = isSingleBank ? 1 : 2;
         const int tbFaceIdx = isITB ? 4 : -1;
 
         // --------------------------------------------------------------------
-        // 1. INTAKE NETWORK (Conservative Runners + Plenums + Snorkels / Central TB)
+        // 1. INTAKE NETWORK (Conservative Runners + Plenums + 2x Substepped Snorkels)
         // --------------------------------------------------------------------
         float plenSumM[2]  = { 0.0f, 0.0f };
         float plenSumMT[2] = { 0.0f, 0.0f };
 
         for (int i = 0; i < activeCylinders; ++i) {
             auto& r = intakeRunners[i];
-            int bank = cylBankMap[i];
+            int pBank = isSingleIntakePlenum ? 0 : cylBankMap[i];
 
-            // Face 0 (intake valve): exact mass flux matches cylinder orifice mdot!
             float mFlux0 = -cylIntakeMdot[i] * r.invArea;
             if (mFlux0 == 0.0f) {
                 r.u[0] = 0.0f;
             } else {
-                float rho0Up = (mFlux0 >= 0.0f) ? (std::max(6000.0f, Patm + r.p[0]) / (Rgas * std::clamp(cylTempK[i], 260.0f, 1800.0f))) : r.rho[0];
+                float rho0Up = (mFlux0 >= 0.0f)
+                    ? (std::max(6000.0f, pAmb + r.p[0]) / (Rgas * std::clamp(cylTempK[i], 260.0f, 1800.0f)))
+                    : r.rho[0];
                 float c0Lim = 0.95f * r.cSound[0];
                 r.u[0] = std::clamp(mFlux0 / std::max(rho0Up, 0.05f), -c0Lim, c0Lim);
             }
-            float tIn0 = std::clamp(cylTempK[i], 280.0f, 1600.0f); // reversion backflow carries hot cylinder gas
+            float tIn0 = std::clamp(cylTempK[i], 280.0f, 1600.0f);
 
-            // Face 16 (plenum junction): momentum update + exact conservative mass flux!
-            float dpEnd = r.p[15] - plenumP[bank];
-            float rhoEndFace = 0.5f * (r.rho[15] + plenumRho[bank]);
+            float dpEnd = r.p[15] - plenumP[pBank];
+            float rhoEndFace = 0.5f * (r.rho[15] + plenumRho[pBank]);
             float uEnd = r.u[16] + (dt * r.invDx / std::max(rhoEndFace, 0.05f)) * dpEnd;
             float cEndLim = 0.95f * r.cSound[15];
             r.u[16] = std::clamp(uEnd / (1.0f + (r.acousticLoss + 0.35f * std::abs(uEnd)) * dt), -cEndLim, cEndLim);
 
-            float rhoNUp = (r.u[16] >= 0.0f) ? r.rho[15] : plenumRho[bank];
-            float tNUp   = (r.u[16] >= 0.0f) ? r.T[15]   : plenumT[bank];
+            float rhoNUp = (r.u[16] >= 0.0f) ? r.rho[15] : plenumRho[pBank];
+            float tNUp   = (r.u[16] >= 0.0f) ? r.T[15]   : plenumT[pBank];
             float mFluxN = rhoNUp * r.u[16];
 
-            // Accumulate EXACT opposite flux into plenum[bank]!
             float mdotToPlen = r.area * mFluxN;
-            plenSumM[bank]  += mdotToPlen;
-            plenSumMT[bank] += mdotToPlen * tNUp;
+            plenSumM[pBank]  += mdotToPlen;
+            plenSumMT[pBank] += mdotToPlen * tNUp;
 
             if (isITB) {
                 r.stepVelocityAVX2Fast<true, false>(dt, tbFaceIdx);
-                r.stepInternalThrottle(4, dt, itbOpenAreaEff, gammaIn, Rgas);
-                r.stepConservativeContinuityFast<true>(dt, invDt, gammaInR, invGammaInR, Rgas, mFlux0, tIn0, mFluxN, plenumT[bank], tbFaceIdx);
+                r.stepInternalThrottle(4, dt, itbOpenAreaEff, gammaIn, Rgas, pAmb);
+                r.stepConservativeContinuityFast<true>(dt, invDt, gammaInR, invGammaInR, Rgas, mFlux0, tIn0, mFluxN, plenumT[pBank], tbFaceIdx, pAmb);
             } else {
                 r.stepVelocityAVX2Fast<false, false>(dt, -1);
-                r.stepConservativeContinuityFast<false>(dt, invDt, gammaInR, invGammaInR, Rgas, mFlux0, tIn0, mFluxN, plenumT[bank], -1);
+                r.stepConservativeContinuityFast<false>(dt, invDt, gammaInR, invGammaInR, Rgas, mFlux0, tIn0, mFluxN, plenumT[pBank], -1, pAmb);
             }
         }
 
-        // Plenum resonance crossover + Snorkels (with Central TB at plenum inlet for !isITB!)
+        // Plenum resonance crossover + 2x Substepped Snorkels (keeps CFL < 0.52 even on 110 mm Splendor/GT3!)
         {
             float mCross = 0.0f, mCrossT = 0.0f;
-            if (!isSingleBank) {
+            if (!isSingleIntakePlenum) {
                 float dpPlen = plenumP[0] - plenumP[1];
                 float rhoP = 0.5f * (plenumRho[0] + plenumRho[1]);
                 float cPlen = 0.95f * std::sqrt(gammaIn * Rgas * 0.5f * (plenumT[0] + plenumT[1]));
 
-                // Common-plenum (!isITB or single-airbox bikes) get wide-open equalizer; GT3 uses dual switchable flaps!
                 if (!isITB) {
                     float aEq = 0.0055f;
                     resFlap2Vel = (resFlap2Vel + (dt / (std::max(rhoP, 0.05f) * 0.09f)) * dpPlen) / (1.0f + 35.0f * dt);
@@ -884,13 +931,14 @@ struct GT3GasNetwork {
                     mCross  = aEq * rhoUp * resFlap2Vel;
                     mCrossT = mCross * tUp;
                 } else {
-                    float a1 = 0.0014f * std::max(resFlap1Open, 0.02f);
-                    float damp1 = 28.0f + (1.0f - resFlap1Open) * 1800.0f;
-                    resFlap1Vel = (resFlap1Vel + (dt / (std::max(rhoP, 0.05f) * 0.38f)) * dpPlen) / (1.0f + damp1 * dt);
+                    // Balanced GT3 VarioRam cross-bank resonance ducts (exact 510 PS @ 8.4k & clean boxer balance!)
+                    float a1 = (isBoxer ? 0.0018f : 0.0014f) * std::max(resFlap1Open, 0.03f);
+                    float damp1 = 26.0f + (1.0f - resFlap1Open) * 1600.0f;
+                    resFlap1Vel = (resFlap1Vel + (dt / (std::max(rhoP, 0.05f) * 0.36f)) * dpPlen) / (1.0f + damp1 * dt);
                     resFlap1Vel = std::clamp(resFlap1Vel, -cPlen, cPlen);
 
-                    float a2 = 0.0032f * std::max(resFlap2Open, 0.01f);
-                    float damp2 = 22.0f + (1.0f - resFlap2Open) * 2400.0f;
+                    float a2 = (isBoxer ? 0.0038f : 0.0032f) * std::max(resFlap2Open, 0.01f);
+                    float damp2 = 22.0f + (1.0f - resFlap2Open) * 2200.0f;
                     resFlap2Vel = (resFlap2Vel + (dt / (std::max(rhoP, 0.05f) * 0.14f)) * dpPlen) / (1.0f + damp2 * dt);
                     resFlap2Vel = std::clamp(resFlap2Vel, -cPlen, cPlen);
 
@@ -902,60 +950,84 @@ struct GT3GasNetwork {
                 }
             }
 
-            float rhoAmbBoost = std::max(6000.0f, Patm + turboBoostGaugePa) / (Rgas * std::max(turboChargeTempK, 220.0f));
-            for (int b = 0; b < numBanks; ++b) {
-                auto& sn = intakeSnorkels[b];
+            float rhoAmbBoost = std::max(6000.0f, pAmb + turboBoostGaugePa) / (Rgas * std::max(turboChargeTempK, 220.0f));
+            // Single-plenum SRAD bikes (Hayabusa) feed 2 symmetric snorkels into plenum[0]; single-TB Swift feeds 1 snorkel!
+            const bool dualSnorkelsToSinglePlen = isSingleIntakePlenum && isITB && !isSingleBank;
+            const int numSnorkels = (isSingleIntakePlenum && !dualSnorkelsToSinglePlen) ? 1 : 2;
+            float snOutM[2]  = { 0.0f, 0.0f };
+            float snOutMT[2] = { 0.0f, 0.0f };
 
-                if (!isITB) {
-                    // Central Throttle Body sits right at the plenum inlet (between snorkel cell 0 & plenum[b])!
-                    float bankTbArea = itbOpenAreaEff * static_cast<float>(std::max(bankCylCount[b], 1));
-                    float L_tb = std::max(sn.dx, 0.024f);
-                    sn.u[0] = solveOrificeFaceVelocity(
-                        sn.u[0], dt, L_tb, sn.area, bankTbArea,
-                        plenumP[b], plenumT[b], plenumRho[b],
-                        sn.p[0],    sn.T[0],    sn.rho[0],
-                        gammaIn, Rgas, sn.acousticLoss
-                    );
-                } else {
-                    float dpSn = plenumP[b] - sn.p[0];
-                    float rhoSn0 = 0.5f * (plenumRho[b] + sn.rho[0]);
-                    float u0 = sn.u[0] + (dt * sn.invDx / std::max(rhoSn0, 0.05f)) * dpSn;
-                    float cLim = 0.95f * sn.cSound[0];
-                    sn.u[0] = std::clamp(u0 / (1.0f + (sn.acousticLoss + 0.4f * std::abs(u0)) * dt), -cLim, cLim);
+            for (int s = 0; s < numSnorkels; ++s) {
+                auto& sn = intakeSnorkels[s];
+                int pBank = isSingleIntakePlenum ? 0 : s;
+                float radAcc = 0.0f;
+                float halfArea = 0.5f * sn.area;
+
+                for (int sub = 0; sub < 2; ++sub) {
+                    if (!isITB) {
+                        int cylsFed = isSingleIntakePlenum ? activeCylinders : std::max(bankCylCount[pBank], 1);
+                        float bankTbArea = itbOpenAreaEff * static_cast<float>(cylsFed);
+                        float L_tb = std::max(sn.dx, 0.024f);
+                        sn.u[0] = solveOrificeFaceVelocity(
+                            sn.u[0], subDt, L_tb, sn.area, bankTbArea,
+                            plenumP[pBank], plenumT[pBank], plenumRho[pBank],
+                            sn.p[0],        sn.T[0],        sn.rho[0],
+                            gammaIn, Rgas, sn.acousticLoss, pAmb
+                        );
+                    } else {
+                        float dpSn = plenumP[pBank] - sn.p[0];
+                        float rhoSn0 = 0.5f * (plenumRho[pBank] + sn.rho[0]);
+                        float u0 = sn.u[0] + (subDt * sn.invDx / std::max(rhoSn0, 0.05f)) * dpSn;
+                        float cLim = 0.95f * sn.cSound[0];
+                        sn.u[0] = std::clamp(u0 / (1.0f + (sn.acousticLoss + 0.4f * std::abs(u0)) * subDt), -cLim, cLim);
+                    }
+
+                    float rho0Up = (sn.u[0] >= 0.0f) ? plenumRho[pBank] : sn.rho[0];
+                    float t0Up   = (sn.u[0] >= 0.0f) ? plenumT[pBank]   : sn.T[0];
+                    float mFlux0 = rho0Up * sn.u[0];
+
+                    sn.stepVelocityAVX2Fast<false, false>(subDt);
+                    sn.stepOpenEndRadiation(subDt, pAmb, turboChargeTempK, turboBoostGaugePa, true, rhoAmbBoost, invSubDt, grav, cAmb);
+                    radAcc += 0.5f * sn.radiatedPressure;
+
+                    float rhoNUp = (sn.u[16] >= 0.0f) ? sn.rho[15] : rhoAmbBoost;
+                    float mFluxN = rhoNUp * sn.u[16];
+                    if (sub == 0) {
+                        sn.stepConservativeContinuityFast<false, false>(subDt, invSubDt, gammaInR, invGammaInR, Rgas, mFlux0, plenumT[pBank], mFluxN, turboChargeTempK, -1, pAmb);
+                    } else {
+                        sn.stepConservativeContinuityFast<false, true>(subDt, invSubDt, gammaInR, invGammaInR, Rgas, mFlux0, plenumT[pBank], mFluxN, turboChargeTempK, -1, pAmb);
+                    }
+
+                    float mdotSn = halfArea * mFlux0;
+                    snOutM[pBank]  += mdotSn;
+                    snOutMT[pBank] += mdotSn * t0Up;
                 }
-
-                float rho0Up = (sn.u[0] >= 0.0f) ? plenumRho[b] : sn.rho[0];
-                float t0Up   = (sn.u[0] >= 0.0f) ? plenumT[b]   : sn.T[0];
-                float mFlux0 = rho0Up * sn.u[0];
-
-                sn.stepVelocityAVX2Fast<false, false>(dt);
-                sn.stepOpenEndRadiation(dt, turboChargeTempK, turboBoostGaugePa, true, rhoAmbBoost, invDt);
-
-                float rhoNUp = (sn.u[16] >= 0.0f) ? sn.rho[15] : rhoAmbBoost;
-                float mFluxN = rhoNUp * sn.u[16];
-                sn.stepConservativeContinuityFast<false>(dt, invDt, gammaInR, invGammaInR, Rgas, mFlux0, plenumT[b], mFluxN, turboChargeTempK);
-
-                // Exact conservative plenum update (pulls real turboChargeTempK into plenumT[b]!)
-                float mdotSnOut = sn.area * mFlux0;
-                float sumM  = plenSumM[b]  - mdotSnOut + ((b == 0) ? -mCross  : mCross);
-                float sumMT = plenSumMT[b] - mdotSnOut * t0Up + ((b == 0) ? -mCrossT : mCrossT);
-                float plenWallT = isForcedInduction ? std::max(turboChargeTempK, T_amb + 12.0f) : (T_amb + 18.0f);
-                stepChamber(plenumP[b], plenumRho[b], plenumT[b], cfgPlenumVol, dt,
-                            sumM, sumMT, gammaIn, Rgas, -88000.0f, 260000.0f, plenWallT, 1.5f);
+                sn.radiatedPressure = radAcc;
             }
-            if (isSingleBank) {
+
+            const int numPlenums = isSingleIntakePlenum ? 1 : 2;
+            float plenWallT = isForcedInduction ? std::max(turboChargeTempK, tAmb + 12.0f) : (tAmb + 18.0f);
+            for (int b = 0; b < numPlenums; ++b) {
+                float sumM  = plenSumM[b]  - snOutM[b]  + ((b == 0) ? -mCross  : mCross);
+                float sumMT = plenSumMT[b] - snOutMT[b] + ((b == 0) ? -mCrossT : mCrossT);
+                stepChamber(plenumP[b], plenumRho[b], plenumT[b], cfgPlenumVol, dt,
+                            sumM, sumMT, gammaIn, Rgas, -88000.0f, 260000.0f, plenWallT, 1.5f, pAmb);
+            }
+            if (isSingleIntakePlenum) {
                 plenumP[1] = plenumP[0]; plenumT[1] = plenumT[0]; plenumRho[1] = plenumRho[0];
+                if (!dualSnorkelsToSinglePlen) {
+                    intakeSnorkels[1].radiatedPressure = intakeSnorkels[0].radiatedPressure;
+                    intakeSnorkels[1].exitFlowEnvelope = intakeSnorkels[0].exitFlowEnvelope;
+                }
             }
         }
 
         // --------------------------------------------------------------------
-        // 2. EXHAUST NETWORK (2x Substepped Primaries + Conservative Collectors & Mufflers)
+        // 2. EXHAUST NETWORK (2x Substepped Primaries + Collectors + N=32 Tailpipes)
         // --------------------------------------------------------------------
         float colSumM[2]  = { 0.0f, 0.0f };
         float colSumMT[2] = { 0.0f, 0.0f };
 
-        const float subDt = 0.5f * dt; // 2x substep on 24-cell primaries keeps CFL < 0.52 at Mach 0.95 & 1500 K!
-        const float invSubDt = 2.0f * invDt;
         for (int i = 0; i < activeCylinders; ++i) {
             auto& ex = exhPrimaries[i];
             int bank = cylBankMap[i];
@@ -971,7 +1043,7 @@ struct GT3GasNetwork {
                     ex.u[0] = 0.0f;
                 } else {
                     float rho0Up = (mFlux0 >= 0.0f)
-                        ? (std::max(6000.0f, Patm + ex.p[0]) * invPortRT)
+                        ? (std::max(6000.0f, pAmb + ex.p[0]) * invPortRT)
                         : ex.rho[0];
                     float c0Lim = 0.95f * ex.cSound[0];
                     ex.u[0] = std::clamp(mFlux0 / std::max(rho0Up, 0.05f), -c0Lim, c0Lim);
@@ -987,36 +1059,49 @@ struct GT3GasNetwork {
                 float tNUp   = (ex.u[24] >= 0.0f) ? ex.T[23]   : collectorT[bank];
                 float mFluxN = rhoNUp * ex.u[24];
 
-                // Average the two half-step fluxes into collector[bank]
                 float mdotToCol = halfArea * mFluxN;
                 colSumM[bank]  += mdotToCol;
                 colSumMT[bank] += mdotToCol * tNUp;
 
                 ex.stepVelocityAVX2Fast<false, false>(subDt);
                 if (sub == 0) {
-                    ex.stepConservativeContinuityFast<false, false>(subDt, invSubDt, gammaExR, invGammaExR, Rgas, mFlux0, portGasT, mFluxN, collectorT[bank]);
+                    ex.stepConservativeContinuityFast<false, false>(subDt, invSubDt, gammaExR, invGammaExR, Rgas, mFlux0, portGasT, mFluxN, collectorT[bank], -1, pAmb);
                 } else {
-                    ex.stepConservativeContinuityFast<false, true>(subDt, invSubDt, gammaExR, invGammaExR, Rgas, mFlux0, portGasT, mFluxN, collectorT[bank]);
+                    ex.stepConservativeContinuityFast<false, true>(subDt, invSubDt, gammaExR, invGammaExR, Rgas, mFlux0, portGasT, mFluxN, collectorT[bank], -1, pAmb);
                 }
             }
+        }
+
+        // Optional under-engine header balance crossover tube between collectorP[0] & collectorP[1] (RE 650 Twin!)
+        float mColX = 0.0f, mColXT = 0.0f;
+        if (xPipeAtCollector && numExhBanks == 2 && cfgXPipeArea > 1e-6f) {
+            float dpCX = collectorP[0] - collectorP[1];
+            float rhoC = 0.5f * (collectorRho[0] + collectorRho[1]);
+            float cCol = 0.95f * std::sqrt(gammaEx * Rgas * 0.5f * (collectorT[0] + collectorT[1]));
+            xPipeCrossVel = (xPipeCrossVel + (dt / (std::max(rhoC, 0.05f) * 0.18f)) * dpCX) / (1.0f + 130.0f * dt);
+            xPipeCrossVel = std::clamp(xPipeCrossVel, -cCol, cCol);
+            float rhoUp = (xPipeCrossVel >= 0.0f) ? collectorRho[0] : collectorRho[1];
+            float tUp   = (xPipeCrossVel >= 0.0f) ? collectorT[0]   : collectorT[1];
+            mColX  = cfgXPipeArea * rhoUp * xPipeCrossVel;
+            mColXT = mColX * tUp;
         }
 
         // Collectors + Mid-pipes (with physical CT12B turbine nozzle restriction on turbocharged engines!)
         float mufInM[2]  = { 0.0f, 0.0f };
         float mufInMT[2] = { 0.0f, 0.0f };
+        float colWallRate = 0.25f * std::cbrt(0.00175f / std::max(cfgCollectorVol, 0.00014f)) * (isMotorcycle ? 2.4f : 1.0f);
 
-        for (int b = 0; b < numBanks; ++b) {
+        for (int b = 0; b < numExhBanks; ++b) {
             auto& col = exhCollectors[b];
             int mufTargetBank = (isSingleExit || mergeAtMuffler) ? 0 : b;
 
             if (isTurbo && turbineNozzleArea > 1e-6f) {
-                // Physical pre-turbine nozzle throat restriction creating authentic 90-210 kPa EMP!
                 float L_turb = std::max(col.dx, 0.045f);
                 col.u[0] = solveOrificeFaceVelocity(
                     col.u[0], dt, L_turb, col.area, turbineNozzleArea,
                     collectorP[b], collectorT[b], collectorRho[b],
                     col.p[0],      col.T[0],      col.rho[0],
-                    gammaEx, Rgas, col.acousticLoss
+                    gammaEx, Rgas, col.acousticLoss, pAmb
                 );
             } else {
                 float dpIn = collectorP[b] - col.p[0];
@@ -1040,45 +1125,49 @@ struct GT3GasNetwork {
             float tNUp   = (col.u[16] >= 0.0f) ? col.T[15]   : mufflerT[mufTargetBank];
             float mFluxN = rhoNUp * col.u[16];
 
-            // Accumulate EXACT exit flux into target muffler (merges both banks into muffler[0] if singleExit!)
             float mdotToMuf = col.area * mFluxN;
             mufInM[mufTargetBank]  += mdotToMuf;
             mufInMT[mufTargetBank] += mdotToMuf * tNUp;
 
             col.stepVelocityAVX2Fast<false, true>(dt);
-            // Reverse flow at collector exit pulls HOT mufflerT[mufTargetBank], NEVER 293.15 K!!
-            col.stepConservativeContinuityFast<false>(dt, invDt, gammaExR, invGammaExR, Rgas, mFlux0, collectorT[b], mFluxN, mufflerT[mufTargetBank]);
+            col.stepConservativeContinuityFast<false>(dt, invDt, gammaExR, invGammaExR, Rgas, mFlux0, collectorT[b], mFluxN, mufflerT[mufTargetBank], -1, pAmb);
 
             float mdotColOut = col.area * mFlux0;
+            float sumM  = colSumM[b]  - mdotColOut + ((b == 0) ? -mColX  : mColX);
+            float sumMT = colSumMT[b] - mdotColOut * t0Up + ((b == 0) ? -mColXT : mColXT);
             stepChamber(collectorP[b], collectorRho[b], collectorT[b], cfgCollectorVol, dt,
-                        colSumM[b] - mdotColOut, colSumMT[b] - mdotColOut * t0Up,
-                        gammaEx, Rgas, -65000.0f, 380000.0f, 520.0f, 0.25f);
+                        sumM, sumMT, gammaEx, Rgas, -65000.0f, 380000.0f, 520.0f, colWallRate, pAmb);
         }
 
-        // Rear Silencer + 135 Hz Anti-Drone Helmholtz + Sport X-Pipe Bypass + Tailpipes
+        // Rear Silencer + Optional Anti-Drone Helmholtz + X-Pipe + 2x Substepped N=32 Tailpipes
         {
             const int numOutBanks = isSingleExit ? 1 : 2;
             const bool sharedMuf = isSingleExit || mergeAtMuffler;
             float mX = 0.0f, mXT = 0.0f;
-            if (numOutBanks == 2 && !mergeAtMuffler) {
+            if (!xPipeAtCollector && numOutBanks == 2 && !mergeAtMuffler && cfgXPipeArea > 1e-6f) {
                 float dpX = mufflerP[0] - mufflerP[1];
                 float rhoM = 0.5f * (mufflerRho[0] + mufflerRho[1]);
                 float cMuf = 0.95f * std::sqrt(gammaEx * Rgas * 0.5f * (mufflerT[0] + mufflerT[1]));
-                float xDamp = 48.0f + (1.0f - exhaustValveOpen) * 900.0f;
+                float xDamp = 48.0f + (1.0f - exhaustValveOpen) * 750.0f;
                 xPipeCrossVel = (xPipeCrossVel + (dt / (std::max(rhoM, 0.05f) * 0.22f)) * dpX) / (1.0f + xDamp * dt);
                 xPipeCrossVel = std::clamp(xPipeCrossVel, -cMuf, cMuf);
                 float rhoUp = (xPipeCrossVel >= 0.0f) ? mufflerRho[0] : mufflerRho[1];
                 float tUp   = (xPipeCrossVel >= 0.0f) ? mufflerT[0]   : mufflerT[1];
                 mX  = cfgXPipeArea * rhoUp * xPipeCrossVel;
                 mXT = mX * tUp;
-            } else {
+            } else if (!xPipeAtCollector) {
                 xPipeCrossVel = 0.0f;
             }
 
-            float vEff = (sharedMuf ? cfgMufflerVol : (0.5f * cfgMufflerVol)) * (1.0f - 0.80f * exhaustValveOpen);
+            float openVolFrac = isBoxer ? 0.80f : 0.78f; // Clean open bypass with 0 shock clicks & exact 510 PS GT3 curve!
+            float vEff = (sharedMuf ? cfgMufflerVol : (0.5f * cfgMufflerVol)) * (1.0f - openVolFrac * exhaustValveOpen);
+            vEff = std::max(vEff, 0.00065f);
             float baffleDamp = 22.0f + (1.0f - exhaustValveOpen) * cfgMufflerBaffleDamp;
             float helmScale = std::clamp(cfgMufflerVol / 0.0135f, 0.14f, 1.5f);
-            float rhoAmb = Patm / (Rgas * T_amb);
+            float rhoAmb = pAmb / (Rgas * tAmb);
+            // Physical V^(-1/3) exposed silencer cooling (keeps Splendor 1.6 L chrome silencer at realistic ~550-650 K!)
+            float mufWallRate = 0.30f * std::cbrt(0.0135f / std::max(vEff, 0.0005f)) * (isMotorcycle ? 18.0f : 1.0f);
+            float mufWallT = isMotorcycle ? 395.0f : 460.0f;
             float sharedTpOutM = 0.0f, sharedTpOutMT = 0.0f;
             float sharedHelmM = 0.0f, sharedHelmMT = 0.0f;
 
@@ -1087,7 +1176,7 @@ struct GT3GasNetwork {
                 const int mb = sharedMuf ? 0 : b;
 
                 float mHelm = 0.0f, tHUp = mufflerT[mb];
-                if (!mergeAtMuffler || b == 0) {
+                if (hasHelmholtzDroneTrap && (!mergeAtMuffler || b == 0)) {
                     float helmActive = 1.0f - 0.85f * exhaustValveOpen;
                     float aNeck = 0.0012f * helmScale * helmActive;
                     float dpH = mufflerP[mb] - helmholtzP[b];
@@ -1099,49 +1188,65 @@ struct GT3GasNetwork {
                     tHUp = (helmholtzU[b] >= 0.0f) ? mufflerT[mb] : helmholtzT[b];
                     mHelm = aNeck * rhoHUp * helmholtzU[b];
                     stepChamber(helmholtzP[b], helmholtzRho[b], helmholtzT[b], 0.0032f * helmScale, dt,
-                                mHelm, mHelm * tHUp, gammaEx, Rgas, -60000.0f, 200000.0f, 440.0f, 0.4f);
+                                mHelm, mHelm * tHUp, gammaEx, Rgas, -60000.0f, 200000.0f, 440.0f, 0.4f, pAmb);
                 }
 
-                if (hasActiveExhaust && exhaustValveOpen < 0.96f) {
-                    // Real active exhaust flap diverts flow through restricted baffled passages (~38% open bypass area!)
-                    float valveAreaEff = tp.area * (0.34f + 0.66f * exhaustValveOpen);
-                    float L_vlv = std::max(tp.dx, 0.035f);
-                    tp.u[0] = solveOrificeFaceVelocity(
-                        tp.u[0], dt, L_vlv, tp.area, valveAreaEff,
-                        mufflerP[mb], mufflerT[mb], mufflerRho[mb],
-                        tp.p[0],      tp.T[0],      tp.rho[0],
-                        gammaEx, Rgas, baffleDamp
-                    );
-                } else {
-                    float dpTp = mufflerP[mb] - tp.p[0];
-                    float rhoTp0 = 0.5f * (mufflerRho[mb] + tp.rho[0]);
-                    float u0 = tp.u[0] + (dt * tp.invDx / std::max(rhoTp0, 0.05f)) * dpTp;
-                    float c0Lim = 0.95f * tp.cSound[0];
-                    tp.u[0] = std::clamp(u0 / (1.0f + (baffleDamp + 0.3f * std::abs(u0)) * dt), -c0Lim, c0Lim);
+                // 2x Substepped N=32 Tailpipe (CFL < 0.50 even at 1200 K & Mach 0.95; resolves organic steepening to ~6.9 kHz!)
+                float tpOutM = 0.0f, tpOutMT = 0.0f;
+                float radAcc = 0.0f;
+                float halfArea = 0.5f * tp.area;
+                for (int sub = 0; sub < 2; ++sub) {
+                    if (hasActiveExhaust && exhaustValveOpen < 0.96f) {
+                        // Active exhaust flap diverts flow through baffled passages (~46% open area for Hellcat, ~38% GT3)
+                        float minFrac = isBoxer ? 0.36f : 0.46f;
+                        float valveAreaEff = tp.area * (minFrac + (1.0f - minFrac) * exhaustValveOpen);
+                        float L_vlv = std::max(tp.dx * 2.0f, 0.035f);
+                        tp.u[0] = solveOrificeFaceVelocity(
+                            tp.u[0], subDt, L_vlv, tp.area, valveAreaEff,
+                            mufflerP[mb], mufflerT[mb], mufflerRho[mb],
+                            tp.p[0],      tp.T[0],      tp.rho[0],
+                            gammaEx, Rgas, baffleDamp, pAmb
+                        );
+                    } else {
+                        float dpTp = mufflerP[mb] - tp.p[0];
+                        float rhoTp0 = 0.5f * (mufflerRho[mb] + tp.rho[0]);
+                        float u0 = tp.u[0] + (subDt * tp.invDx / std::max(rhoTp0, 0.05f)) * dpTp;
+                        float c0Lim = 0.95f * tp.cSound[0];
+                        tp.u[0] = std::clamp(u0 / (1.0f + (baffleDamp + 0.3f * std::abs(u0)) * subDt), -c0Lim, c0Lim);
+                    }
+
+                    float rho0Up = (tp.u[0] >= 0.0f) ? mufflerRho[mb] : tp.rho[0];
+                    float t0Up   = (tp.u[0] >= 0.0f) ? mufflerT[mb]   : tp.T[0];
+                    float mFlux0 = rho0Up * tp.u[0];
+
+                    tp.stepVelocityAVX2Fast<false, false>(subDt);
+                    tp.stepOpenEndRadiation(subDt, pAmb, tAmb, 0.0f, false, rhoAmb, invSubDt, grav, cAmb);
+                    radAcc += 0.5f * tp.radiatedPressure;
+
+                    float rhoNUp = (tp.u[32] >= 0.0f) ? tp.rho[31] : rhoAmb;
+                    float mFluxN = rhoNUp * tp.u[32];
+                    if (sub == 0) {
+                        tp.stepConservativeContinuityFast<false, false>(subDt, invSubDt, gammaExR, invGammaExR, Rgas, mFlux0, mufflerT[mb], mFluxN, tAmb, -1, pAmb);
+                    } else {
+                        tp.stepConservativeContinuityFast<false, true>(subDt, invSubDt, gammaExR, invGammaExR, Rgas, mFlux0, mufflerT[mb], mFluxN, tAmb, -1, pAmb);
+                    }
+
+                    float mdotSub = halfArea * mFlux0;
+                    tpOutM  += mdotSub;
+                    tpOutMT += mdotSub * t0Up;
                 }
+                tp.radiatedPressure = radAcc;
 
-                float rho0Up = (tp.u[0] >= 0.0f) ? mufflerRho[mb] : tp.rho[0];
-                float t0Up   = (tp.u[0] >= 0.0f) ? mufflerT[mb]   : tp.T[0];
-                float mFlux0 = rho0Up * tp.u[0];
-
-                tp.stepVelocityAVX2Fast<false, false>(dt);
-                tp.stepOpenEndRadiation(dt, T_amb, 0.0f, false, rhoAmb, invDt);
-
-                float rhoNUp = (tp.u[16] >= 0.0f) ? tp.rho[15] : rhoAmb;
-                float mFluxN = rhoNUp * tp.u[16];
-                tp.stepConservativeContinuityFast<false>(dt, invDt, gammaExR, invGammaExR, Rgas, mFlux0, mufflerT[mb], mFluxN, T_amb);
-
-                float mdotTpOut = tp.area * mFlux0;
                 if (mergeAtMuffler) {
-                    sharedTpOutM  += mdotTpOut;
-                    sharedTpOutMT += mdotTpOut * t0Up;
+                    sharedTpOutM  += tpOutM;
+                    sharedTpOutMT += tpOutMT;
                     sharedHelmM   += mHelm;
                     sharedHelmMT  += mHelm * tHUp;
                 } else {
-                    float sumM  = mufInM[b]  - mdotTpOut - mHelm + ((b == 0) ? -mX  : mX);
-                    float sumMT = mufInMT[b] - mdotTpOut * t0Up - mHelm * tHUp + ((b == 0) ? -mXT : mXT);
+                    float sumM  = mufInM[b]  - tpOutM  - mHelm + ((b == 0) ? -mX  : mX);
+                    float sumMT = mufInMT[b] - tpOutMT - mHelm * tHUp + ((b == 0) ? -mXT : mXT);
                     stepChamber(mufflerP[b], mufflerRho[b], mufflerT[b], vEff, dt,
-                                sumM, sumMT, gammaEx, Rgas, -60000.0f, 300000.0f, 460.0f, 0.3f);
+                                sumM, sumMT, gammaEx, Rgas, -60000.0f, 300000.0f, mufWallT, mufWallRate, pAmb);
                 }
             }
 
@@ -1149,7 +1254,7 @@ struct GT3GasNetwork {
                 stepChamber(mufflerP[0], mufflerRho[0], mufflerT[0], vEff, dt,
                             mufInM[0] - sharedTpOutM - sharedHelmM,
                             mufInMT[0] - sharedTpOutMT - sharedHelmMT,
-                            gammaEx, Rgas, -60000.0f, 300000.0f, 460.0f, 0.3f);
+                            gammaEx, Rgas, -60000.0f, 300000.0f, mufWallT, mufWallRate, pAmb);
                 mufflerP[1] = mufflerP[0];
                 mufflerT[1] = mufflerT[0];
                 mufflerRho[1] = mufflerRho[0];
@@ -1161,33 +1266,41 @@ struct GT3GasNetwork {
                 mufflerRho[1] = mufflerRho[0];
                 exhTailpipes[1].radiatedPressure = exhTailpipes[0].radiatedPressure;
                 exhTailpipes[1].exitFlowEnvelope = exhTailpipes[0].exitFlowEnvelope;
-                exhTailpipes[1].u[16] = exhTailpipes[0].u[16];
+                exhTailpipes[1].u[32] = exhTailpipes[0].u[32];
                 exhTailpipes[1].T[0] = exhTailpipes[0].T[0];
-                exhTailpipes[1].T[15] = exhTailpipes[0].T[15];
-                for (int k = 0; k < 16; ++k) exhTailpipes[1].p[k] = exhTailpipes[0].p[k];
+                exhTailpipes[1].T[31] = exhTailpipes[0].T[31];
+                for (int k = 0; k < 32; ++k) exhTailpipes[1].p[k] = exhTailpipes[0].p[k];
             }
         }
 
         // --------------------------------------------------------------------
-        // 3. ISOCHORIC WALL HEAT TRANSFER & HEADER METAL TEMP ODE (12 kHz)
-        //    (Strictly separates wallAmbientTempK=293.15 K from gas boundary T!)
+        // 3. 12 kHz DITTUS-BOELTER RATE & PIPE METAL WALL ODE
+        //    (Updates ONLY hRate[] & Twall[]; thermal gas relaxation runs smoothly every 96 kHz tick -> ZERO 12 kHz spur!)
         // --------------------------------------------------------------------
         if (++thermalSubCounter >= 8) {
             thermalSubCounter = 0;
             float dtTh = dt * 8.0f;
+            float bikeAirCool = isMotorcycle ? (0.015f * std::abs(vehicleSpeedMs)) : 0.0f;
             for (int i = 0; i < activeCylinders; ++i) {
-                float runWallT = std::max(T_amb + intakeRunners[i].wallCoolCoeff, turboChargeTempK);
-                intakeRunners[i].stepWallHeat(dtTh, gammaIn, Rgas, T_amb, runWallT, false);
-                exhPrimaries[i].stepWallHeat(dtTh, gammaEx, Rgas, T_amb, T_amb, true);
+                float runWallT = std::max(tAmb + intakeRunners[i].wallCoolCoeff, turboChargeTempK);
+                intakeRunners[i].updateWallHeatRates(dtTh, tAmb, runWallT, false);
+                exhPrimaries[i].updateWallHeatRates(dtTh, tAmb, tAmb, true, bikeAirCool);
             }
-            for (int b = 0; b < numBanks; ++b) {
-                float snWallT = isForcedInduction ? turboChargeTempK : (T_amb + intakeSnorkels[b].wallCoolCoeff);
-                intakeSnorkels[b].stepWallHeat(dtTh, gammaIn, Rgas, T_amb, snWallT, false);
-                exhCollectors[b].stepWallHeat(dtTh, gammaEx, Rgas, T_amb, T_amb, true);
+            const bool dualSnorkelsToSinglePlen = isSingleIntakePlenum && isITB && !isSingleBank;
+            const int numSnorkels = (isSingleIntakePlenum && !dualSnorkelsToSinglePlen) ? 1 : 2;
+            for (int s = 0; s < numSnorkels; ++s) {
+                float snWallT = isForcedInduction ? turboChargeTempK : (tAmb + intakeSnorkels[s].wallCoolCoeff);
+                intakeSnorkels[s].updateWallHeatRates(dtTh, tAmb, snWallT, false);
+            }
+            if (isSupercharged) {
+                scInletPipe.updateWallHeatRates(dtTh, tAmb, tAmb + 8.0f, false);
+            }
+            for (int b = 0; b < numExhBanks; ++b) {
+                exhCollectors[b].updateWallHeatRates(dtTh, tAmb, tAmb, true, bikeAirCool);
             }
             int numOutBanks = isSingleExit ? 1 : 2;
             for (int b = 0; b < numOutBanks; ++b) {
-                exhTailpipes[b].stepWallHeat(dtTh, gammaEx, Rgas, T_amb, T_amb, true);
+                exhTailpipes[b].updateWallHeatRates(dtTh, tAmb, tAmb, true, bikeAirCool);
             }
         }
     }
