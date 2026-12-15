@@ -14,7 +14,7 @@ lines = defaultdict(set)
 errors = []
 fi = []
 orders = [(3,6,9,12), (3,6,9,12), (2,4,6,8), (2,4,6,8),
-          (0.5,1,1.5,2), (0.5,1,1.5,2), (1,2,3,4)]
+          (0.5,1,1.5,2), (0.5,1,1.5,2), (1,2,3,4), (6,12,18,24)]
 
 
 def db(value):
@@ -130,8 +130,8 @@ def measure(path):
 for path in sorted(root.glob("F*_m?.wav")):
     measure(path)
 by_name={r["name"]:r for r in rows}
-check(len(rows)==256,"matrix incomplete",len(rows))
-for i in range(1,8):
+check(len(rows)==288,"matrix incomplete",len(rows))
+for i in range(1,9):
     for mic in range(4):
         tag=("wot_high","wot_cockpit","wot_bay","wot_high")[mic]
         tags=["idle","coldstart","cruise","wot_mid",tag,"rev_lift","road_g3","valve_closed"]
@@ -139,7 +139,7 @@ for i in range(1,8):
             tags.extend(["shift_lift","highboost_wot","highboost_lift","neutral_boost_lift"])
         for case in tags:
             check(f"F{i}_{case}_m{mic}" in by_name,"missing",i,case,mic)
-        if i in (1,7):
+        if i in (1,7,8):
             opened=by_name[f"F{i}_{tag}_m{mic}"]
             drop=by_name[f"F{i}_valve_closed_m{mic}"]["rms_db"]-opened["rms_db"]
             print(f"F{i} mic {mic} valve change {drop:.2f} dB")

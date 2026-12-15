@@ -1,6 +1,6 @@
 # 1:1 Multi-Engine Physics & Acoustic Simulator
 
-A Windows C++20 simulator with seven engine configurations. Cylinder and crank dynamics, 1D gas propagation and acoustic excitation run at 96 kHz. The stereo mixer runs at 48 kHz and WASAPI handles playback at the endpoint rate. Direct3D 11 draws the engine, gas paths, scope, spectrum and instruments procedurally. There are no runtime recordings, meshes, textures or fonts.
+A Windows C++20 simulator with eight engine configurations. Cylinder and crank dynamics, 1D gas propagation and acoustic excitation run at 96 kHz. The stereo mixer runs at 48 kHz and WASAPI handles playback at the endpoint rate. Direct3D 11 draws the engine, gas paths, scope, spectrum and instruments procedurally. There are no runtime recordings, meshes, textures or fonts.
 
 [Engineering review and measurements](ENGINEERING.md) | [Test results](tests/results) | [Model parameters](src/engine_spec.h)
 
@@ -17,6 +17,7 @@ The name describes the project's aim. Public ratings anchor the models. Intermed
 | F5 | Royal Enfield Interceptor 650 | 1-2 at 270/450 degrees | 7,500 | Air/oil cooling, twin silencers |
 | F6 | Hero Splendor Plus | Single, once per 720 degrees | 8,800 | Air cooling, four speeds |
 | F7 | Dodge Challenger SRT Hellcat | 1-8-4-3-6-5-7-2 | 6,200 / 6,500 | 2.38 L or Redeye 2.70 L supercharger on the simulated six-speed |
+| F8 | Lamborghini Aventador SVJ | 1-12-4-9-2-11-6-7-3-10-5-8 | 8,700 | 6.5 L NA 60° V12, Dual-VVT, 3-stage VIS, 7-speed ISR, active exhaust |
 
 ## Build and run
 
@@ -49,11 +50,11 @@ In Free Rev and Drive Manual, damage is enabled by default. Press **D** (or clic
 
 | Input | Action |
 |---|---|
-| **`F1` – `F7`** (or click top cards) | Switch Engine (`GT3` / `Supra 2JZ` / `Hayabusa` / `Swift K12N` / `RE 650` / `Splendor` / `Hellcat V8`) |
+| **`F1` – `F8`** (or click top cards) | Switch Engine (`GT3` / `Supra 2JZ` / `Hayabusa` / `Swift K12N` / `RE 650` / `Splendor` / `Hellcat V8` / `SVJ V12`) |
 | **`SPACE` / `W` / `Up`** (or drag bar) | Throttle pedal |
 | **`S` / `Down`** (or drag bar) | Brake pedal |
 | **`C` / `Shift`** (or drag bar) | Clutch pedal (hold `>55%` to shift in `CLUTCH: MANUAL`) |
-| **`E` / `Q`** or **`1`–`6`**, **`N` / `0`** | Shift Up / Down / Direct Gear / Neutral |
+| **`E` / `Q`** or **`1`–`7`**, **`N` / `0`** | Shift Up / Down / Direct Gear (`1`–`7` on SVJ) / Neutral |
 | **`A`** (or **`AUTO DRIVE`** button) | Start real-life Cold-Start Auto Drive (`Off -> Ign -> Starter -> N -> Max -> Hold -> N`) |
 | **`Tab`** | Cycle modes (`Free Rev` / `Drive Manual` / `Auto Drive` / `Dyno Hold`) |
 | **`Enter`** | Start/Stop Auto Drive (in Auto Drive) or Start Automated WOT Dyno Pull |

@@ -665,6 +665,7 @@ struct GT3GasNetwork {
     bool isSupercharged = false;
     bool isForcedInduction = false;
     bool isBoxer = false;
+    bool isV12 = false;
     bool isMotorcycle = false;
     EngineLayout cfgLayout = EngineLayout::FlatBoxer6;
     std::array<int, MAX_CYLINDERS> cylBankMap = { 0, 0, 0, 1, 1, 1 };
@@ -720,6 +721,7 @@ struct GT3GasNetwork {
         isSupercharged = cfg.hasSupercharger;
         isForcedInduction = cfg.hasTurbo || cfg.hasSupercharger;
         isBoxer = (cfg.layout == EngineLayout::FlatBoxer6);
+        isV12 = (cfg.layout == EngineLayout::V12_60Deg);
         isMotorcycle = cfg.isMotorcycle;
         cfgLayout = cfg.layout;
         cylBankMap = cfg.cylBank;
@@ -928,7 +930,7 @@ struct GT3GasNetwork {
                 float rhoP = 0.5f * (plenumRho[0] + plenumRho[1]);
                 float cPlen = 0.95f * std::sqrt(gammaIn * Rgas * 0.5f * (plenumT[0] + plenumT[1]));
 
-                if (!isITB) {
+                if (!isITB && !isV12) {
                     float aEq = 0.0055f;
                     resFlap2Vel = (resFlap2Vel + (dt / (std::max(rhoP, 0.05f) * 0.09f)) * dpPlen) / (1.0f + 35.0f * dt);
                     resFlap2Vel = std::clamp(resFlap2Vel, -cPlen, cPlen);
@@ -938,15 +940,18 @@ struct GT3GasNetwork {
                     mCross  = aEq * rhoUp * resFlap2Vel;
                     mCrossT = mCross * tUp;
                 } else {
-                    // Balanced GT3 VarioRam cross-bank resonance ducts (exact 510 PS @ 8.4k & clean boxer balance!)
-                    float a1 = (isBoxer ? 0.0018f : 0.0014f) * std::max(resFlap1Open, 0.03f);
+                    // Balanced GT3 VarioRam & Aventador SVJ 3-Stage VIS cross-bank resonance ducts!
+                    // SVJ: Stage 2 (Flap 1) tuned to 248 Hz (~5,000 RPM); Stage 3 (Flap 1+2) tuned to 342 Hz (~6,800 RPM)!
+                    float a1 = (isV12 ? 0.0058f : (isBoxer ? 0.0018f : 0.0014f)) * std::max(resFlap1Open, 0.03f);
+                    float L1 = isV12 ? 0.22f : 0.36f;
                     float damp1 = 26.0f + (1.0f - resFlap1Open) * 1600.0f;
-                    resFlap1Vel = (resFlap1Vel + (dt / (std::max(rhoP, 0.05f) * 0.36f)) * dpPlen) / (1.0f + damp1 * dt);
+                    resFlap1Vel = (resFlap1Vel + (dt / (std::max(rhoP, 0.05f) * L1)) * dpPlen) / (1.0f + damp1 * dt);
                     resFlap1Vel = std::clamp(resFlap1Vel, -cPlen, cPlen);
 
-                    float a2 = (isBoxer ? 0.0038f : 0.0032f) * std::max(resFlap2Open, 0.01f);
+                    float a2 = (isV12 ? 0.0038f : (isBoxer ? 0.0038f : 0.0032f)) * std::max(resFlap2Open, 0.01f);
+                    float L2 = isV12 ? 0.16f : 0.14f;
                     float damp2 = 22.0f + (1.0f - resFlap2Open) * 2200.0f;
-                    resFlap2Vel = (resFlap2Vel + (dt / (std::max(rhoP, 0.05f) * 0.14f)) * dpPlen) / (1.0f + damp2 * dt);
+                    resFlap2Vel = (resFlap2Vel + (dt / (std::max(rhoP, 0.05f) * L2)) * dpPlen) / (1.0f + damp2 * dt);
                     resFlap2Vel = std::clamp(resFlap2Vel, -cPlen, cPlen);
 
                     float qCross = a1 * resFlap1Vel + a2 * resFlap2Vel;
@@ -1183,7 +1188,7 @@ struct GT3GasNetwork {
                 xPipeCrossVel = 0.0f;
             }
 
-            float openVolFrac = isBoxer ? 0.80f : 0.78f; // Clean open bypass with 0 shock clicks & exact 510 PS GT3 curve!
+            float openVolFrac = (isBoxer || isV12) ? 0.80f : 0.78f; // Clean open bypass with 0 shock clicks & exact GT3/SVJ curves!
             float vEff = (sharedMuf ? cfgMufflerVol : (0.5f * cfgMufflerVol)) * (1.0f - openVolFrac * exhaustValveOpen);
             vEff = std::max(vEff, 0.00065f);
             float baffleDamp = 22.0f + (1.0f - exhaustValveOpen) * cfgMufflerBaffleDamp;
@@ -1220,8 +1225,8 @@ struct GT3GasNetwork {
                 float halfArea = 0.5f * tp.area;
                 for (int sub = 0; sub < 2; ++sub) {
                     if (hasActiveExhaust && exhaustValveOpen < 0.96f) {
-                        // Active exhaust flap diverts flow through baffled passages (~46% open area for Hellcat, ~38% GT3)
-                        float minFrac = isBoxer ? 0.36f : 0.46f;
+                        // Active exhaust flap diverts flow through baffled passages (~46% open area for Hellcat, ~36% GT3/SVJ)
+                        float minFrac = (isBoxer || isV12) ? 0.36f : 0.46f;
                         float valveAreaEff = tp.area * (minFrac + (1.0f - minFrac) * exhaustValveOpen);
                         float L_vlv = std::max(tp.dx * 2.0f, 0.035f);
                         tp.u[0] = solveOrificeFaceVelocity(

@@ -178,6 +178,7 @@ struct AppState {
             case UiActionId::SelectRE650:    switchEngine(EngineId::RoyalEnfield_650); break;
             case UiActionId::SelectSplendor: switchEngine(EngineId::HeroSplendor_100); break;
             case UiActionId::SelectHellcat:  switchEngine(EngineId::DodgeHellcat_62V8); break;
+            case UiActionId::SelectSVJ:      switchEngine(EngineId::LamborghiniAventador_SVJ); break;
             case UiActionId::TabOverview:    renderer.activeTab = RightTab::Overview; break;
             case UiActionId::TabDyno:        renderer.activeTab = RightTab::Dyno; break;
             case UiActionId::TabCylinders:   renderer.activeTab = RightTab::Cylinders; break;
@@ -396,10 +397,11 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
                     case VK_F5: gApp->handleUiAction(UiActionId::SelectRE650); break;
                     case VK_F6: gApp->handleUiAction(UiActionId::SelectSplendor); break;
                     case VK_F7: gApp->handleUiAction(UiActionId::SelectHellcat); break;
+                    case VK_F8: gApp->handleUiAction(UiActionId::SelectSVJ); break;
                     case 'E': gApp->handleUiAction(UiActionId::GearUp); break;
                     case 'Q': gApp->handleUiAction(UiActionId::GearDown); break;
                     case 'N': case '0': gApp->tryShiftGear(0); break;
-                    case '1': case '2': case '3': case '4': case '5': case '6': {
+                    case '1': case '2': case '3': case '4': case '5': case '6': case '7': {
                         gApp->ctrl.simMode = SimMode::RoadManual;
                         gApp->tryShiftGear(static_cast<int>(wp - '0'));
                         break;
@@ -497,7 +499,7 @@ int main(int argc, char** argv) {
 
     HWND hwnd = CreateWindowExW(
         0, wc.lpszClassName,
-        L"1:1 Physics & Acoustic Engine Simulator — GT3 | Supra | Hayabusa | Swift | RE 650 | Splendor | Hellcat V8",
+        L"1:1 Physics & Acoustic Engine Simulator — GT3 | Supra | Hayabusa | Swift | RE 650 | Splendor | Hellcat V8 | Aventador SVJ V12",
         style, winX, winY, rc.right - rc.left, rc.bottom - rc.top,
         nullptr, nullptr, wc.hInstance, nullptr
     );
@@ -520,8 +522,8 @@ int main(int argc, char** argv) {
     app.host.start(topo);
 
     printf("===========================================================================\n");
-    printf("  1:1 Multi-Engine Physics & Acoustic Simulator Ready (7 Engines)\n");
-    printf("  Global  : Porsche GT3 | Supra 2JZ | Hayabusa 1340 | Dodge Hellcat 6.2L V8\n");
+    printf("  1:1 Multi-Engine Physics & Acoustic Simulator Ready (8 Engines)\n");
+    printf("  Global  : Porsche GT3 | Supra 2JZ | Hayabusa 1340 | Hellcat V8 | SVJ V12\n");
     printf("  India   : Maruti Swift K12N | Royal Enfield 650 | Hero Splendor Plus 97.2cc\n");
     printf("  Hardware: %d Logical CPUs (%d P-Cores) | %s (D3D11 + 4x MSAA)\n",
            topo.totalLogical, topo.pCoreCount, app.renderer.gpuAdapterName.c_str());
@@ -627,51 +629,30 @@ int main(int argc, char** argv) {
             double t = std::chrono::duration<double>(now - startTime).count();
             if (scStage == 0) {
                 std::filesystem::create_directories(showcaseDir);
-                app.ctrl.engineId = EngineId::PorscheGT3_992;
-                app.ctrl.simMode = SimMode::FreeRev;
+                app.ctrl.engineId = EngineId::LamborghiniAventador_SVJ;
+                app.ctrl.simMode = SimMode::DynoHold;
+                app.ctrl.dynoHoldRpm = 7200.0;
+                app.ctrl.throttle = 1.0;
+                app.throttleOwnedBySlider = true;
+                app.ctrl.exhMode = ExhaustValveMode::ForceOpen;
                 app.renderer.activeTab = RightTab::Overview;
                 app.renderer.viewMode = 0;
                 scStage = 1;
-            } else if (scStage == 1 && t > 1.0) {
-                app.renderer.captureBackbufferBMP((showcaseDir + "/ui_1280x720_overview.bmp").c_str());
-                // Switch to SOUND tab showing new Environment sliders on Hellcat Redeye
-                app.ctrl.engineId = EngineId::DodgeHellcat_62V8;
-                app.ctrl.highBoostMode = true;
-                app.ctrl.envAltitudeM = 1600.0;
-                app.ctrl.envAmbientTempC = 32.0;
-                app.ctrl.envHumidityPct = 65.0;
-                app.ctrl.envRoadGradePct = 4.5;
-                app.renderer.activeTab = RightTab::Sound;
+            } else if (scStage == 1 && t > 1.4) {
+                app.renderer.captureBackbufferBMP((showcaseDir + "/svj_v12_overview_1280x720.bmp").c_str());
+                // Switch to CYLINDERS tab (12-cylinder P-Theta + P-V) and CYL ZOOM (60-deg V12 pair!)
+                app.renderer.activeTab = RightTab::Cylinders;
+                app.renderer.viewMode = 1;
                 scStage = 2;
-            } else if (scStage == 2 && t > 2.2) {
-                app.renderer.captureBackbufferBMP((showcaseDir + "/ui_sound_env_redeye.bmp").c_str());
-                // Launch GT3 through 1st -> 2nd -> 3rd then money-shift 3 -> 1 to showcase fractured conrod cutaway!
-                app.ctrl.envAltitudeM = 0.0; app.ctrl.envAmbientTempC = 20.0;
-                app.ctrl.envHumidityPct = 50.0; app.ctrl.envRoadGradePct = 0.0;
-                app.ctrl.engineId = EngineId::PorscheGT3_992;
-                app.ctrl.highBoostMode = false;
-                app.ctrl.simMode = SimMode::RoadManual;
-                app.ctrl.manualClutchRequired = false;
-                app.ctrl.gear = 1;
-                app.ctrl.clutch = 0.55;
-                app.ctrl.throttle = 1.0;
-                app.throttleOwnedBySlider = true;
-                app.clutchOwnedBySlider = true;
-                app.renderer.activeTab = RightTab::Overview;
+            } else if (scStage == 2 && t > 2.5) {
+                app.renderer.captureBackbufferBMP((showcaseDir + "/svj_v12_cylinders_zoom.bmp").c_str());
+                // Switch to DYNO tab and run live SVJ full-view capture at 8,500 RPM peak power!
+                app.ctrl.dynoHoldRpm = 8500.0;
+                app.renderer.activeTab = RightTab::Dyno;
                 app.renderer.viewMode = 0;
                 scStage = 3;
-            } else if (scStage == 3 && t > 2.65) {
-                app.ctrl.clutch = 0.0;
-                if (app.ctrl.gear == 1 && snap.vehicleSpeedKmh > 66.0) app.ctrl.gear = 2;
-                else if (app.ctrl.gear == 2 && snap.vehicleSpeedKmh > 108.0) app.ctrl.gear = 3;
-                else if ((app.ctrl.gear == 3 && snap.vehicleSpeedKmh > 132.0) || t > 11.5) {
-                    // Money-shift 3rd -> 1st at >132 km/h -> instant mechanical overrev & fractured conrod!
-                    app.ctrl.gear = 1;
-                    app.ctrl.throttle = 0.0;
-                    scStage = 4;
-                }
-            } else if (scStage == 4 && (snap.health.locked() || t > 14.5)) {
-                app.renderer.captureBackbufferBMP((showcaseDir + "/ui_damaged_rod_cutaway.bmp").c_str());
+            } else if (scStage == 3 && t > 3.6) {
+                app.renderer.captureBackbufferBMP((showcaseDir + "/svj_v12_dyno_8500rpm.bmp").c_str());
                 app.running = false;
             }
         }

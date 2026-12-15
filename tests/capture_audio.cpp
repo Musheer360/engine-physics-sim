@@ -79,7 +79,7 @@ int main(int argc,char** argv) {
     const std::string dir = argc>1 ? argv[1] : "tests/captures";
     std::filesystem::create_directories(dir);
     std::vector<std::pair<EngineId,Scenario>> jobs;
-    for (int id=0;id<7;id++) {
+    for (int id=0;id<8;id++) {
         if (argc>2 && std::string(argv[2]).find(char('1'+id))==std::string::npos) continue;
         for (int mic=0; mic<(argc>3 ? 1 : 4); ++mic) {
             for (std::string tag : {"coldstart","idle","cruise","wot_mid","wot_high","rev_lift","road_g3","valve_closed",

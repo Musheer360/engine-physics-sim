@@ -129,6 +129,39 @@ struct ButterworthHP4 {
     inline float step(float x) noexcept { return s2.step(s1.step(x)); }
 };
 
+// Double-precision 2nd-Order Butterworth DC Blocker (6.0 Hz @ 48 kHz)
+//   - Zero step-response integral -> kills finite-window DC transient during WOT-to-lift blowdowns
+//   - Preserves 11.7 Hz Splendor idle (-0.29 dB) and 10.0 Hz RE650 idle (-0.53 dB)
+//   - Double-precision DF2T avoids float32 sub-10 Hz pole quantization limit cycles
+struct DcBlockerHP2 {
+    double b0 = 1.0, b1 = -2.0, b2 = 1.0;
+    double a1 = 0.0, a2 = 0.0;
+    double s1 = 0.0, s2 = 0.0;
+
+    void configure(double cutoffHz, double sampleRate) noexcept {
+        const double w0 = TWO_PI * cutoffHz / sampleRate;
+        const double c = std::cos(w0);
+        const double s = std::sin(w0);
+        const double alpha = s * 0.7071067811865475; // Q = 1/sqrt(2) -> Butterworth
+        const double a0 = 1.0 + alpha;
+        b0 =  0.5 * (1.0 + c) / a0;
+        b1 = -(1.0 + c)       / a0;
+        b2 =  b0;
+        a1 = (-2.0 * c)       / a0;
+        a2 = (1.0 - alpha)    / a0;
+    }
+
+    void reset() noexcept { s1 = s2 = 0.0; }
+
+    inline float step(float xf) noexcept {
+        const double x = static_cast<double>(xf);
+        const double y = b0 * x + s1;
+        s1 = b1 * x - a1 * y + s2;
+        s2 = b2 * x - a2 * y;
+        return static_cast<float>(y);
+    }
+};
+
 // 79-Tap Kaiser (beta=9.5) Polyphase Half-Band FIR Decimator (96 kHz -> 48 kHz, 4 channels packed in SSE!)
 //   - Passband (0..20.0 kHz): +-0.00016 dB flat!
 //   - Stopband (>= 28.0 kHz): -94.70 dB aliasing rejection (replaces +5.29 dB aliasing foldback!)
@@ -734,8 +767,7 @@ public:
     ButterworthLP4 antiImagingL, antiImagingR;                 // 2x OS ADAA1 tanh soft saturation (<-85 dBc aliasing!)
     float envDcX1L = 0.0f, envDcY1L = 0.0f;
     float envDcX1R = 0.0f, envDcY1R = 0.0f;
-    float dcX1L = 0.0f, dcY1L = 0.0f;         // Post-saturation DC blocker
-    float dcX1R = 0.0f, dcY1R = 0.0f;
+    DcBlockerHP2 dcBlockL, dcBlockR;          // 2nd-order 6.0 Hz Butterworth double-precision DC blocker
     float cabinLpL = 0.0f, cabinLpR = 0.0f;
     float gearPhase = 0.0f;
     float primaryGearPhase = 0.0f;
@@ -1035,7 +1067,9 @@ public:
         antiImagingR.configure(15600.0f, AUDIO_RATE_HZ);
         antiImagingL.reset(); antiImagingR.reset();
         envDcX1L = envDcY1L = envDcX1R = envDcY1R = 0.0f;
-        dcX1L = dcY1L = dcX1R = dcY1R = 0.0f;
+        dcBlockL.configure(6.0, AUDIO_RATE_HZ);
+        dcBlockR.configure(6.0, AUDIO_RATE_HZ);
+        dcBlockL.reset(); dcBlockR.reset();
         cabinLpL = cabinLpR = 0.0f;
         gearPhase = 0.0f;
         primaryGearPhase = 0.0f;
@@ -1497,7 +1531,8 @@ public:
             if (overrunArmed && mainThrottleActual < 0.08 && ctrl.throttle < 0.08) {
                 bool exhAllowsBurble = !cfg.hasActiveExhaust || (ctrl.exhMode != ExhaustValveMode::ForceClose);
                 if (rpm > effRedline * 0.38 && exhAllowsBurble) {
-                    overrunBurbleTimer = (cfg.id == EngineId::PorscheGT3_992) ? 0.45 : 0.65;
+                    overrunBurbleTimer = (cfg.id == EngineId::PorscheGT3_992) ? 0.45
+                                       : (cfg.id == EngineId::LamborghiniAventador_SVJ) ? 0.50 : 0.65;
                 }
                 overrunArmed = false;
             }
@@ -1600,17 +1635,21 @@ public:
                     iacvIntegral = std::clamp(iacvIntegral + err * (iRate * inertiaGainScale * plenumLagScale) * DT, 0.06, 0.95);
                 }
                 double decelDashpot = 0.0;
-                double dashHi = cfg.isITB ? (targetIdleRpm * 1.45) : (targetIdleRpm * 1.40);
+                bool isLightFlyV12 = (cfg.id == EngineId::LamborghiniAventador_SVJ);
+                double dashHi = isLightFlyV12 ? (targetIdleRpm * 2.50) : (cfg.isITB ? (targetIdleRpm * 1.45) : (targetIdleRpm * 1.40));
                 if (rpm < dashHi && rpmDotIdleSmooth < -200.0) {
-                    decelDashpot = cfg.isITB
-                        ? std::min(0.10, (-rpmDotIdleSmooth - 200.0) * 0.000050)
-                        : std::min(0.10, (-rpmDotIdleSmooth - 200.0) * 0.000070);
+                    decelDashpot = isLightFlyV12
+                        ? std::min(0.32, (-rpmDotIdleSmooth - 200.0) * 0.000140)
+                        : (cfg.isITB
+                            ? std::min(0.10, (-rpmDotIdleSmooth - 200.0) * 0.000050)
+                            : std::min(0.10, (-rpmDotIdleSmooth - 200.0) * 0.000070));
                 }
                 double antiStall = 0.0;
-                if (rpmIdleSmooth < targetIdleRpm * 0.84) {
+                if (rpmIdleSmooth < targetIdleRpm * (isLightFlyV12 ? 0.96 : 0.84)) {
                     double velGate = std::clamp((80.0 - rpmDotIdleSmooth) / 140.0, 0.0, 1.0);
-                    double mapGate = cfg.isITB ? 1.0 : std::clamp((-manifoldPressSmoothKpa - 76.5) / 4.5, 0.0, 1.0);
-                    antiStall = std::min(0.12, (targetIdleRpm * 0.84 - rpmIdleSmooth) * 0.00085 * velGate * mapGate);
+                    double mapGate = (cfg.isITB || isLightFlyV12) ? 1.0 : std::clamp((-manifoldPressSmoothKpa - 76.5) / 4.5, 0.0, 1.0);
+                    antiStall = std::min(isLightFlyV12 ? 0.28 : 0.12,
+                        (targetIdleRpm * (isLightFlyV12 ? 0.96 : 0.84) - rpmIdleSmooth) * (isLightFlyV12 ? 0.00140 : 0.00085) * velGate * mapGate);
                 }
                 double pTerm = inIdleWindow
                     ? (err * (cfg.isITB ? (0.00024 * inertiaGainScale) : 0.000042))
@@ -1680,6 +1719,51 @@ public:
                     targetInCam=-4*t*load;
                     targetExCam=(-2+8*t)*load;
                 }
+            } else if (cfg.id == EngineId::LamborghiniAventador_SVJ) {
+                // Lamborghini L539 Dual-VVT cam phasing: smooth progressive NA torque climb -> 720 Nm @ 6,750 & 770 PS @ 8,500!
+                if (rpm < 1150.0) {
+                    targetInCam = -14.0; targetExCam = +10.0;
+                } else if (rpm < 2000.0) {
+                    double t = (rpm - 1150.0) / 850.0;
+                    targetInCam = -14.0 * (1.0 - load) + (-4.0 + t * 0.0) * load;
+                    targetExCam = +10.0 * (1.0 - load) + (+10.0 - t * 2.0) * load;
+                } else if (rpm < 3000.0) {
+                    double t = (rpm - 2000.0) / 1000.0;
+                    targetInCam = (-4.0 + t * 19.0) * load;
+                    targetExCam = (+8.0 - t * 10.0) * load;
+                } else if (rpm < 4000.0) {
+                    double t = (rpm - 3000.0) / 1000.0;
+                    targetInCam = (15.0 + t * 6.0) * load;
+                    targetExCam = (-2.0 + t * 4.0) * load;
+                } else if (rpm < 5000.0) {
+                    double t = (rpm - 4000.0) / 1000.0;
+                    targetInCam = (21.0 - t * 1.0) * load;
+                    targetExCam = (+2.0 + t * 0.0) * load;
+                } else if (rpm < 6000.0) {
+                    double t = (rpm - 5000.0) / 1000.0;
+                    targetInCam = (20.0 - t * 3.0) * load;
+                    targetExCam = (+2.0 - t * 5.0) * load;
+                } else if (rpm < 6750.0) {
+                    double t = (rpm - 6000.0) / 750.0;
+                    targetInCam = (17.0 - t * 27.0) * load;
+                    targetExCam = (-3.0 + t * 9.0) * load;
+                } else if (rpm < 7500.0) {
+                    double t = (rpm - 6750.0) / 750.0;
+                    targetInCam = (-10.0 + t * 10.0) * load;
+                    targetExCam = (+6.0 - t * 6.0) * load;
+                } else if (rpm < 8000.0) {
+                    double t = (rpm - 7500.0) / 500.0;
+                    targetInCam = (0.0 - t * 5.0) * load;
+                    targetExCam = (0.0 + t * 2.0) * load;
+                } else if (rpm < 8500.0) {
+                    double t = (rpm - 8000.0) / 500.0;
+                    targetInCam = (-5.0 - t * 10.0) * load;
+                    targetExCam = (+2.0 + t * 7.0) * load;
+                } else {
+                    double t = std::min(1.0, (rpm - 8500.0) / 250.0);
+                    targetInCam = (-15.0 - t * 4.0) * load;
+                    targetExCam = (+9.0 + t * 3.0) * load;
+                }
             } else {
                 // Maruti Suzuki K12N Dual-VVT Atkinson-leaning low-RPM retard + 4,400 RPM torque advance!
                 double auth = cfg.varioCamAuthority / 40.0;
@@ -1715,6 +1799,9 @@ public:
             double lowRetard = std::clamp((load-0.45)/0.35,0.,1.) * std::clamp(1.-(rpm-1800.)/lowSpan,0.,1.);
             double retWeight = (cfg.id == EngineId::SuzukiHayabusa_G3) ? 1.25 : ((cfg.id == EngineId::HeroSplendor_100) ? 1.40 : 1.35);
             sparkCurve = ((rpmNorm > 0.0) ? fastPowPos(rpmNorm, 0.62) : 0.0) - retWeight * lowRetard;
+        } else if (cfg.id == EngineId::LamborghiniAventador_SVJ) {
+            // Concave NA pent-roof MBT ramp (reaches full MBT by 5,000-6,750 RPM while staying knock-safe below 2,500!)
+            sparkCurve = (rpmNorm > 0.0) ? fastPowPos(rpmNorm, 0.68) : 0.0;
         }
         double baseSpark = cfg.baseSparkLow + (cfg.baseSparkHigh - cfg.baseSparkLow) * sparkCurve
                          + 6.5 * (1.0 - load) * std::clamp((rpm - cfg.idleRpm) / 3000.0, 0.0, 1.0);
@@ -1757,15 +1844,26 @@ public:
         double minSparkDeg = (cfg.id == EngineId::SuzukiHayabusa_G3 && rpm < 3500.0 && load > 0.65) ? -12.0 : 0.0;
         sparkAdvanceDeg = std::clamp(baseSpark, minSparkDeg, 36.0);
 
-        // Variable Resonance Flaps (Real 992 GT3 dual-flap plenum: smooth flap 1 across 4,850..5,450, flap 2 @ 6,650 RPM!)
-        bool hasResFlaps = (cfg.id == EngineId::PorscheGT3_992);
-        float flap1Ramp = static_cast<float>(std::clamp((rpm - 4850.0) / 600.0, 0.0, 1.0));
+        // Variable Resonance Flaps (992 GT3 VarioRam & Aventador SVJ 3-Stage VIS dual-plenum crossover!)
+        bool hasResFlaps = (cfg.id == EngineId::PorscheGT3_992 || cfg.id == EngineId::LamborghiniAventador_SVJ);
+        bool isSvj = (cfg.id == EngineId::LamborghiniAventador_SVJ);
+        double f1Start = isSvj ? 4350.0 : 4850.0;
+        double f1Span  = isSvj ? 550.0 : 600.0;
+        float flap1Ramp = static_cast<float>(std::clamp((rpm - f1Start) / f1Span, 0.0, 1.0));
         float tgtFlap1 = hasResFlaps ? ((load > 0.35) ? (0.08f + 0.92f * flap1Ramp) : 0.08f) : 1.0f;
-        float tgtFlap2 = hasResFlaps ? ((rpm > 6650.0 && load > 0.35) ? 1.0f : 0.0f) : 1.0f;
+        float tgtFlap2 = 1.0f;
+        if (hasResFlaps) {
+            if (isSvj) {
+                float flap2Ramp = static_cast<float>(std::clamp((rpm - 5700.0) / 700.0, 0.0, 1.0));
+                tgtFlap2 = (load > 0.35) ? flap2Ramp : 0.0f;
+            } else {
+                tgtFlap2 = (rpm > 6650.0 && load > 0.35) ? 1.0f : 0.0f;
+            }
+        }
         resFlap1Open += (tgtFlap1 - resFlap1Open) * static_cast<float>(DT / 0.04);
         resFlap2Open += (tgtFlap2 - resFlap2Open) * static_cast<float>(DT / 0.04);
 
-        // Exhaust Valve Mode: Authentic Porsche 992 GT3 progressive 4,000->5,000 RPM electric flaps & Hellcat SRT valves!
+        // Exhaust Valve Mode: Authentic Porsche 992 GT3, Lamborghini SVJ & Hellcat SRT active valves!
         float tgtExhValve = cfg.fixedExhaustValveOpen;
         if (cfg.hasActiveExhaust) {
             if (ctrl.exhMode == ExhaustValveMode::ForceOpen) tgtExhValve = 1.0f;
@@ -1780,6 +1878,17 @@ public:
                     double openEnd   = 5000.0 - 800.0 * load;
                     float ramp = static_cast<float>(std::clamp((rpm - openStart) / (openEnd - openStart), 0.0, 1.0));
                     tgtExhValve = 0.10f + 0.90f * ramp;
+                }
+            } else if (cfg.id == EngineId::LamborghiniAventador_SVJ) {
+                // Authentic Aventador SVJ vacuum-actuated active titanium exhaust valves:
+                // theatrical cold-start bark, civilized closed ~0.12 at idle/cruise, full open 3,600->4,600 RPM (2,900->3,900 WOT)!
+                if (coldStartFlareTimer > 1.50) {
+                    tgtExhValve = 0.78f;
+                } else {
+                    double openStart = 3600.0 - 700.0 * load;
+                    double openEnd   = 4600.0 - 700.0 * load;
+                    float ramp = static_cast<float>(std::clamp((rpm - openStart) / (openEnd - openStart), 0.0, 1.0));
+                    tgtExhValve = 0.12f + 0.88f * ramp;
                 }
             } else {
                 // Hellcat SRT Active Exhaust: muscular idle bark, quiet low-load cruise, full open under load/RPM!
@@ -2239,9 +2348,11 @@ public:
         //   - Engages ONLY on off-throttle decel above 2.05x idle (NEVER fights idle or cold-start flare!)
         //   - Stays active through coastdown until rpm drops below rate-aware dfcoResumeRpm (~1.30x..1.65x idle)
         {
-            double dfcoEngageRpm = targetIdleRpmLive * 2.05;
-            double dfcoResumeRpm = std::min(targetIdleRpmLive * 1.68,
-                targetIdleRpmLive * 1.26 + std::max(0.0, -rpmDotIdleSmooth) * (cfg.isITB ? 0.06 : 0.13));
+            double dfcoEngageRpm = targetIdleRpmLive * ((cfg.id == EngineId::LamborghiniAventador_SVJ) ? 2.35 : 2.05);
+            double dfcoCapMult   = (cfg.id == EngineId::LamborghiniAventador_SVJ) ? 2.15 : 1.68;
+            double dfcoRateGain  = (cfg.id == EngineId::LamborghiniAventador_SVJ) ? 0.24 : (cfg.isITB ? 0.06 : 0.13);
+            double dfcoResumeRpm = std::min(targetIdleRpmLive * dfcoCapMult,
+                targetIdleRpmLive * 1.26 + std::max(0.0, -rpmDotIdleSmooth) * dfcoRateGain);
             bool dfcoAllowed = (ctrl.throttle < 0.025 && coldStartFlareTimer <= 0.0
                              && overrunBurbleTimer <= 0.0 && !dynoSweepActive && ctrl.ignitionOn);
             if (!dfcoAllowed) {
@@ -2289,6 +2400,7 @@ public:
             // 100%-Firing Physical Valvetrain Lash-Seating Impulse (fixes 0% dead valvetrain across ALL 7 engines!)
             // Fires exact analytical closing velocity (m/s) scaled by valve head area & rigid-vs-hydraulic valvetrain!
             const float vlvCharScale = (cfg.id == EngineId::PorscheGT3_992) ? 1.45f
+                                     : (cfg.id == EngineId::LamborghiniAventador_SVJ) ? 1.15f
                                      : (cfg.isMotorcycle) ? 1.05f : 0.48f;
             if (c.prevUIn > 0.5 && c.prevUIn < 1.0 && uIn >= 1.0) {
                 double vSeat = (cfg.intakeMaxLift * (omega * RAD2DEG) / std::max(inDurDeg, 120.0)) * 0.85;
@@ -3013,8 +3125,8 @@ public:
             inL += itbIntakeLpL.step(itbIntakeHpL.step(runAvgL)) * itbTapGain;
             inR += itbIntakeLpR.step(itbIntakeHpR.step(runAvgR)) * itbTapGain;
         }
-        if (cfg.layout == EngineLayout::FlatBoxer6) {
-            // 550 Hz 2nd-order acoustic diffraction HPF on boxer L-R side channel (0.45m airbox is monopole <550 Hz -> kills -1.00 bass!)
+        if (cfg.layout == EngineLayout::FlatBoxer6 || cfg.layout == EngineLayout::V12_60Deg) {
+            // 850 Hz 4th-order acoustic diffraction HPF on dual-bank L-R side channel (kills 3x anti-phase bass cancellation!)
             float inMid  = 0.5f * (inL + inR);
             float inSide = gt3InSideHp.step(0.5f * (inL - inR));
             inL = inMid + inSide;
@@ -3252,11 +3364,14 @@ public:
                     busDirL = bikeInW * (0.65f * inL + 0.35f * inR) + 0.24f * blkSound + 0.22f * vlvSound + 0.75f * mechWhine;
                     busDirR = bikeInW * (0.65f * inR + 0.35f * inL) + 0.24f * blkSound + 0.22f * vlvSound + 0.75f * mechWhine;
                 } else {
-                    // Car cabin firewall attenuation (~950 Hz LP @ 96 kHz -> alpha = 0.060)
-                    cabinLpL += 0.060f * (rawExL - cabinLpL);
-                    cabinLpR += 0.060f * (rawExR - cabinLpR);
-                    busExL  = 0.76f * cabinLpL;
-                    busExR  = 0.76f * cabinLpR;
+                    // Car cabin firewall attenuation (~950 Hz LP on front-engine, ~1.35 kHz on mid-rear SVJ V12!)
+                    bool isMidRearV12 = (cfg.id == EngineId::LamborghiniAventador_SVJ);
+                    float cabAlpha = isMidRearV12 ? 0.085f : 0.060f;
+                    cabinLpL += cabAlpha * (rawExL - cabinLpL);
+                    cabinLpR += cabAlpha * (rawExR - cabinLpR);
+                    float cabExW = isMidRearV12 ? 0.84f : 0.76f;
+                    busExL  = cabExW * cabinLpL;
+                    busExR  = cabExW * cabinLpR;
                     busDirL = 0.52f * (0.62f * inL + 0.38f * inR) + cockpitFiDir * fiL + 0.22f * blkSound + 0.18f * vlvSound + 0.85f * mechWhine;
                     busDirR = 0.52f * (0.62f * inR + 0.38f * inL) + cockpitFiDir * fiR + 0.22f * blkSound + 0.18f * vlvSound + 0.85f * mechWhine;
                 }
@@ -3315,12 +3430,11 @@ public:
         float satL = 0.0f, satR = 0.0f;
         adaaSat.process48k(limL, limR, satL, satR);
 
-        // Suppress residual ultrasonic energy above 15.6 kHz and remove subsonic DC (< 3.5 Hz)
+        // Suppress residual ultrasonic energy above 15.6 kHz and remove subsonic DC (< 6.0 Hz 2nd-order Butterworth)
         satL = antiImagingL.step(satL);
         satR = antiImagingR.step(satR);
-        constexpr float dcR = 0.99954f; // 3.5 Hz at 48 kHz (preserves 11.7 Hz Splendor / 9.7 Hz V8 idle fundamentals!)
-        outL = satL - dcX1L + dcR * dcY1L; dcX1L = satL; dcY1L = outL;
-        outR = satR - dcX1R + dcR * dcY1R; dcX1R = satR; dcY1R = outR;
+        outL = dcBlockL.step(satL);
+        outR = dcBlockR.step(satR);
     }
 
     void fillTelemetry(TelemetrySnapshot& snap, const SimControls& ctrl, double cpuLoadPct) const noexcept {

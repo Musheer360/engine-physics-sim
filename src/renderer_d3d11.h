@@ -36,6 +36,7 @@ enum class UiActionId : int {
     SelectRE650,
     SelectSplendor,
     SelectHellcat,
+    SelectSVJ,
     TabOverview,
     TabDyno,
     TabCylinders,
@@ -324,9 +325,10 @@ public:
             case EngineId::MarutiSwift_K12N:  return { 0.18f, 0.90f, 0.62f, 1.0f }; // Swift K12N Indian Emerald-Teal
             case EngineId::RoyalEnfield_650:  return { 0.95f, 0.56f, 0.20f, 1.0f }; // Royal Enfield 650 Heritage Copper
             case EngineId::HeroSplendor_100:  return { 0.94f, 0.26f, 0.38f, 1.0f }; // Hero Splendor Iconic Crimson-Red
-            case EngineId::DodgeHellcat_62V8: return { 0.74f, 0.36f, 1.00f, 1.0f }; // Dodge SRT Plum Crazy Violet!
+            case EngineId::DodgeHellcat_62V8:        return { 0.74f, 0.36f, 1.00f, 1.0f }; // Dodge SRT Plum Crazy Violet!
+            case EngineId::LamborghiniAventador_SVJ: return { 0.62f, 0.98f, 0.18f, 1.0f }; // Lamborghini Verde Mantis Lime!
             case EngineId::PorscheGT3_992:
-            default:                          return { 0.98f, 0.80f, 0.14f, 1.0f }; // Porsche Racing Yellow
+            default:                                 return { 0.98f, 0.80f, 0.14f, 1.0f }; // Porsche Racing Yellow
         }
     }
 
@@ -951,38 +953,39 @@ float4 PS_Text(PSIn i) : SV_TARGET {
         float audScale = compact ? 0.76f : 0.82f;
         addTextRight(rx, 30.0f, audTxt, audScale, { 0.54f, 0.62f, 0.72f, 1.0f });
 
-        float statBlockW = compact ? 118.0f : 138.0f;
-        float btnGap = compact ? 5.0f : 8.0f;
-        float fsW  = compact ? 66.0f : 84.0f;
-        float recW = compact ? 66.0f : 82.0f;
-        float volW = compact ? 86.0f : 114.0f;
+        float statBlockW = compact ? 114.0f : 138.0f;
+        float btnGap = compact ? 4.0f : 7.0f;
+        float fsW  = compact ? 58.0f : 82.0f;
+        float recW = compact ? 54.0f : 78.0f;
+        float volW = compact ? 80.0f : 110.0f;
 
         float fsX  = rx - statBlockW - fsW;
         float recX = fsX - btnGap - recW;
         float volX = recX - btnGap - volW;
 
         addButton({ fsX, 12.0f, fsW, 32.0f }, isFullscreen ? (compact ? "WIN" : "WIN [F11]") : (compact ? "FULL" : "FULL [F11]"),
-                  UiActionId::ToggleFullscreen, isFullscreen, accent, compact ? 0.82f : 0.90f);
+                  UiActionId::ToggleFullscreen, isFullscreen, accent, compact ? 0.80f : 0.90f);
         addButton({ recX, 12.0f, recW, 32.0f }, isRec ? (compact ? "STOP" : "STOP REC") : (compact ? "REC" : "REC WAV"),
-                  UiActionId::ToggleRecord, isRec, { 1.0f, 0.26f, 0.26f, 1.0f }, compact ? 0.84f : 0.92f);
+                  UiActionId::ToggleRecord, isRec, { 1.0f, 0.26f, 0.26f, 1.0f }, compact ? 0.82f : 0.92f);
         char vStr[16]; std::snprintf(vStr, sizeof(vStr), "%3.0f%%", ctrl.masterGain * 100.0f);
-        addSlider({ volX, 12.0f, volW, 32.0f }, "VOL", ctrl.masterGain, vStr, UiSliderId::Volume, { 0.28f, 0.76f, 1.0f, 1.0f }, compact ? 0.84f : 0.94f);
+        addSlider({ volX, 12.0f, volW, 32.0f }, "VOL", ctrl.masterGain, vStr, UiSliderId::Volume, { 0.28f, 0.76f, 1.0f, 1.0f }, compact ? 0.82f : 0.92f);
 
-        // 7 Clean Engine Selector Cards dynamically sized strictly left of VOL!
+        // 8 Clean Engine Selector Cards dynamically sized strictly left of VOL (zero overlap @ 1280x720 & 1440x860!)
         struct EngTab { EngineId id; UiActionId act; const char* title; const char* shortTitle; const char* sub; Color4 col; };
-        EngTab tabs[7] = {
-            { EngineId::PorscheGT3_992,    UiActionId::SelectGT3,      "F1 GT3 992",    "F1 GT3",      "4.0L F6 | 9.0k",  engineAccent(EngineId::PorscheGT3_992) },
-            { EngineId::ToyotaSupra_2JZ,   UiActionId::SelectSupra,    "F2 SUPRA 2JZ",  "F2 SUPRA",    "3.0L TT | 6.8k",  engineAccent(EngineId::ToyotaSupra_2JZ) },
-            { EngineId::SuzukiHayabusa_G3, UiActionId::SelectHayabusa, "F3 HAYABUSA",   "F3 BUSA",     "1.34L I4 | 11k",  engineAccent(EngineId::SuzukiHayabusa_G3) },
-            { EngineId::MarutiSwift_K12N,  UiActionId::SelectSwift,    "F4 SWIFT K12N", "F4 SWIFT",    "1.2L I4 | 6.2k",  engineAccent(EngineId::MarutiSwift_K12N) },
-            { EngineId::RoyalEnfield_650,  UiActionId::SelectRE650,    "F5 RE 650",     "F5 RE 650",   "648cc T2 | 7.5k", engineAccent(EngineId::RoyalEnfield_650) },
-            { EngineId::HeroSplendor_100,  UiActionId::SelectSplendor, "F6 SPLENDOR",   "F6 SPLEND",   "97cc 1C | 8.8k",  engineAccent(EngineId::HeroSplendor_100) },
-            { EngineId::DodgeHellcat_62V8, UiActionId::SelectHellcat,  "F7 HELLCAT V8", "F7 HELLCAT",  "6.2L SC | 6.2k",  engineAccent(EngineId::DodgeHellcat_62V8) }
+        EngTab tabs[8] = {
+            { EngineId::PorscheGT3_992,           UiActionId::SelectGT3,      "F1 GT3 992",    "F1 GT3",     "4.0L F6 | 9.0k",  engineAccent(EngineId::PorscheGT3_992) },
+            { EngineId::ToyotaSupra_2JZ,          UiActionId::SelectSupra,    "F2 SUPRA 2JZ",  "F2 SUPRA",   "3.0L TT | 6.8k",  engineAccent(EngineId::ToyotaSupra_2JZ) },
+            { EngineId::SuzukiHayabusa_G3,        UiActionId::SelectHayabusa, "F3 HAYABUSA",   "F3 BUSA",    "1.34L I4 | 11k",  engineAccent(EngineId::SuzukiHayabusa_G3) },
+            { EngineId::MarutiSwift_K12N,         UiActionId::SelectSwift,    "F4 SWIFT K12N", "F4 SWIFT",   "1.2L I4 | 6.2k",  engineAccent(EngineId::MarutiSwift_K12N) },
+            { EngineId::RoyalEnfield_650,         UiActionId::SelectRE650,    "F5 RE 650",     "F5 RE 650",  "648cc T2 | 7.5k", engineAccent(EngineId::RoyalEnfield_650) },
+            { EngineId::HeroSplendor_100,         UiActionId::SelectSplendor, "F6 SPLENDOR",   "F6 SPLEND",  "97cc 1C | 8.8k",  engineAccent(EngineId::HeroSplendor_100) },
+            { EngineId::DodgeHellcat_62V8,        UiActionId::SelectHellcat,  "F7 HELLCAT V8", "F7 HLCAT",   "6.2L SC | 6.2k",  engineAccent(EngineId::DodgeHellcat_62V8) },
+            { EngineId::LamborghiniAventador_SVJ, UiActionId::SelectSVJ,      "F8 SVJ V12",    "F8 SVJ",     "6.5L V12 | 8.7k", engineAccent(EngineId::LamborghiniAventador_SVJ) }
         };
-        float tx = 10.0f;
+        float tx = 8.0f;
         float gapX = compact ? 4.0f : 5.0f;
-        float availTabsW = std::max(360.0f, (volX - 10.0f) - tx);
-        float tabW = std::min(198.0f, (availTabsW - gapX * 6.0f) / 7.0f);
+        float availTabsW = std::max(360.0f, (volX - 8.0f) - tx);
+        float tabW = std::min(182.0f, (availTabsW - gapX * 7.0f) / 8.0f);
         for (const auto& t : tabs) {
             bool active = (snap.engineId == t.id);
             UiRect br{ tx, 8.0f, tabW, r.h - 16.0f };
@@ -991,11 +994,11 @@ float4 PS_Text(PSIn i) : SV_TARGET {
             addRect(br.x, br.y, br.w, br.h, bg);
             addRectOutline(br.x, br.y, br.w, br.h, active ? 1.8f : 1.0f, active ? t.col : Color4{ 0.18f, 0.22f, 0.30f, 1.0f });
             if (active) addRect(br.x, br.y, 4.0f, br.h, t.col);
-            const char* lbl = (tabW < 108.0f) ? t.shortTitle : t.title;
-            float innerPad = 7.0f;
+            const char* lbl = (tabW < 104.0f) ? t.shortTitle : t.title;
+            float innerPad = (tabW < 110.0f) ? 6.0f : 7.0f;
             float maxTextW = std::max(20.0f, br.w - innerPad * 2.0f);
-            float tScale = std::clamp(maxTextW / (std::max(1.0f, static_cast<float>(std::strlen(lbl))) * ProceduralFontAtlas::BASE_CHAR_W), 0.56f, 0.88f);
-            float sScale = std::clamp(maxTextW / (std::max(1.0f, static_cast<float>(std::strlen(t.sub))) * ProceduralFontAtlas::BASE_CHAR_W), 0.52f, 0.74f);
+            float tScale = std::clamp(maxTextW / (std::max(1.0f, static_cast<float>(std::strlen(lbl))) * ProceduralFontAtlas::BASE_CHAR_W), 0.54f, 0.86f);
+            float sScale = std::clamp(maxTextW / (std::max(1.0f, static_cast<float>(std::strlen(t.sub))) * ProceduralFontAtlas::BASE_CHAR_W), 0.50f, 0.72f);
             addText(br.x + innerPad, br.y + 6.0f, lbl, tScale, active ? t.col : Color4{ 0.85f, 0.89f, 0.94f, 1.0f });
             addText(br.x + innerPad, br.y + 24.0f, t.sub, sScale, { 0.58f, 0.66f, 0.78f, 1.0f });
             buttons.push_back({ br, t.act });
@@ -1028,7 +1031,7 @@ float4 PS_Text(PSIn i) : SV_TARGET {
         using Failure = MechanicalHealth::Failure;
         char strippedList[32] = "";
         int sLen = 0;
-        for (int g = 1; g <= 6; ++g) {
+        for (int g = 1; g <= cfg.numGears; ++g) {
             if (h.isGearStripped(g)) {
                 sLen += std::snprintf(strippedList + sLen, sizeof(strippedList) - sLen, "%sG%d", sLen ? "," : "", g);
             }
@@ -1102,6 +1105,8 @@ float4 PS_Text(PSIn i) : SV_TARGET {
                 EngineVisualizer<RendererD3D11>::drawZoomedBoxerPair(*this, stage, snap, cfg, accent, animTime);
             else if (cfg.layout == EngineLayout::V8Supercharged)
                 EngineVisualizer<RendererD3D11>::drawZoomedV8Pair(*this, stage, snap, cfg, accent, animTime);
+            else if (cfg.layout == EngineLayout::V12_60Deg)
+                EngineVisualizer<RendererD3D11>::drawZoomedV12Pair(*this, stage, snap, cfg, accent, animTime);
             else
                 EngineVisualizer<RendererD3D11>::drawZoomedInlineCylinder(*this, stage, snap, cfg, accent, animTime);
         } else {
@@ -1109,6 +1114,8 @@ float4 PS_Text(PSIn i) : SV_TARGET {
                 EngineVisualizer<RendererD3D11>::drawFullBoxer6(*this, stage, snap, cfg, animTime);
             else if (cfg.layout == EngineLayout::V8Supercharged)
                 EngineVisualizer<RendererD3D11>::drawFullV8Supercharged(*this, stage, snap, cfg, accent, animTime);
+            else if (cfg.layout == EngineLayout::V12_60Deg)
+                EngineVisualizer<RendererD3D11>::drawFullV12_60Deg(*this, stage, snap, cfg, accent, animTime);
             else
                 EngineVisualizer<RendererD3D11>::drawFullInlineEngine(*this, stage, snap, cfg, accent, animTime);
         }
@@ -1248,8 +1255,12 @@ float4 PS_Text(PSIn i) : SV_TARGET {
         float px = graphR.x + 48.0f, py = graphR.y + 30.0f;
         float pw = graphR.w - 64.0f, ph = graphR.h - 56.0f;
 
-        addText(graphR.x + 14.0f, graphR.y + 9.0f, "LIVE DYNO VS STOCK REFERENCE", 0.98f, accent);
-        addTextRight(graphR.x + graphR.w - 14.0f, graphR.y + 9.0f, "GOLD=PS  CYAN=NM  (DIM=STOCK)", 0.84f, { 0.64f, 0.72f, 0.84f, 1.0f });
+        const char* dynoHdr = (graphR.w < 520.0f) ? "LIVE DYNO VS STOCK" : "LIVE DYNO VS STOCK REFERENCE";
+        const char* dynoLeg = "GOLD=PS  CYAN=NM  (DIM=STOCK)";
+        float dynoNeedW = (static_cast<float>(std::strlen(dynoHdr)) * 0.94f + static_cast<float>(std::strlen(dynoLeg)) * 0.80f) * ProceduralFontAtlas::BASE_CHAR_W;
+        float dynoFit = std::clamp((graphR.w - 40.0f) / std::max(1.0f, dynoNeedW), 0.62f, 1.0f);
+        addText(graphR.x + 14.0f, graphR.y + 9.0f, dynoHdr, 0.94f * dynoFit, accent);
+        addTextRight(graphR.x + graphR.w - 14.0f, graphR.y + 9.0f, dynoLeg, 0.80f * dynoFit, { 0.64f, 0.72f, 0.84f, 1.0f });
 
         // Auto-expand Y-axis cleanly if Stage-2 High Boost Supra exceeds stock dynoGraphMaxY!
         double maxGraphY = cfg.dynoGraphMaxY;
@@ -1336,10 +1347,13 @@ float4 PS_Text(PSIn i) : SV_TARGET {
         // Top: Spacious P-V Indicator Diagram
         UiRect pvR{ r.x, r.y, r.w, halfH };
         addCard(pvR, { 0.045f, 0.054f, 0.072f, 1.0f });
-        addText(pvR.x + 12.0f, pvR.y + 9.0f, "P-V THERMODYNAMIC LOOP (CYL #1)", 0.96f, { 0.30f, 0.86f, 1.0f, 1.0f });
-        char stats[80];
+        const char* pvTitle = (pvR.w < 520.0f) ? "P-V LOOP (CYL #1)" : "P-V THERMODYNAMIC LOOP (CYL #1)";
+        char stats[96];
         std::snprintf(stats, sizeof(stats), "IMEP %.1fb | BMEP %.1fb | VE %.0f%%", snap.imepBar, snap.bmepBar, snap.volEfficiency);
-        addTextRight(pvR.x + pvR.w - 12.0f, pvR.y + 9.0f, stats, 0.86f, { 0.68f, 0.84f, 0.96f, 1.0f });
+        float pvNeedW = (static_cast<float>(std::strlen(pvTitle)) * 0.94f + static_cast<float>(std::strlen(stats)) * 0.84f) * ProceduralFontAtlas::BASE_CHAR_W;
+        float pvFit = std::clamp((pvR.w - 36.0f) / std::max(1.0f, pvNeedW), 0.58f, 1.0f);
+        addText(pvR.x + 12.0f, pvR.y + 9.0f, pvTitle, 0.94f * pvFit, { 0.30f, 0.86f, 1.0f, 1.0f });
+        addTextRight(pvR.x + pvR.w - 12.0f, pvR.y + 9.0f, stats, 0.84f * pvFit, { 0.68f, 0.84f, 0.96f, 1.0f });
 
         float px = pvR.x + 46.0f, py = pvR.y + 30.0f, pw = pvR.w - 60.0f, ph = pvR.h - 52.0f;
         for (int g = 0; g <= 4; ++g) addLine(px, py + ph * g / 4.0f, px + pw, py + ph * g / 4.0f, 1.0f, { 0.13f, 0.16f, 0.22f, 1.0f });
@@ -1366,15 +1380,19 @@ float4 PS_Text(PSIn i) : SV_TARGET {
         // Bottom: Spacious All-Cylinder P-Theta Trace
         UiRect ptR{ r.x, r.y + halfH + gap, r.w, halfH };
         addCard(ptR, { 0.045f, 0.054f, 0.072f, 1.0f });
-        addText(ptR.x + 12.0f, ptR.y + 9.0f, "CYLINDER PRESSURE VS CRANK ANGLE", 0.96f, accent);
-        std::snprintf(stats, sizeof(stats), "PMAX: %.1f BAR  |  %s", snap.peakCylPressBar, cfg.firingOrderStr);
-        addTextRight(ptR.x + ptR.w - 12.0f, ptR.y + 9.0f, stats, 0.86f, { 1.0f, 0.72f, 0.36f, 1.0f });
+        const char* ptTitle = (ptR.w < 540.0f) ? "CYL PRESSURE VS CA" : "CYLINDER PRESSURE VS CRANK ANGLE";
+        std::snprintf(stats, sizeof(stats), "PMAX %.0fb | %s", snap.peakCylPressBar, cfg.firingOrderStr);
+        float ptNeedW = (static_cast<float>(std::strlen(ptTitle)) * 0.92f + static_cast<float>(std::strlen(stats)) * 0.82f) * ProceduralFontAtlas::BASE_CHAR_W;
+        float ptFit = std::clamp((ptR.w - 36.0f) / std::max(1.0f, ptNeedW), 0.54f, 1.0f);
+        addText(ptR.x + 12.0f, ptR.y + 9.0f, ptTitle, 0.92f * ptFit, accent);
+        addTextRight(ptR.x + ptR.w - 12.0f, ptR.y + 9.0f, stats, 0.82f * ptFit, { 1.0f, 0.72f, 0.36f, 1.0f });
 
         px = ptR.x + 46.0f; py = ptR.y + 30.0f; pw = ptR.w - 60.0f; ph = ptR.h - 52.0f;
-        static constexpr Color4 cCols[8] = {
+        static constexpr Color4 cCols[MAX_CYLINDERS] = {
             { 1.00f, 0.80f, 0.16f, 1.0f }, { 0.28f, 0.86f, 1.00f, 0.9f }, { 0.36f, 0.94f, 0.56f, 0.9f },
             { 1.00f, 0.44f, 0.20f, 0.9f }, { 0.86f, 0.48f, 1.00f, 0.9f }, { 1.00f, 0.34f, 0.60f, 0.9f },
-            { 0.52f, 0.72f, 1.00f, 0.9f }, { 0.96f, 0.92f, 0.44f, 0.9f }
+            { 0.52f, 0.72f, 1.00f, 0.9f }, { 0.96f, 0.92f, 0.44f, 0.9f }, { 0.62f, 0.98f, 0.26f, 0.9f },
+            { 0.24f, 0.94f, 0.84f, 0.9f }, { 1.00f, 0.62f, 0.36f, 0.9f }, { 0.76f, 0.64f, 1.00f, 0.9f }
         };
         for (int c = 0; c < cfg.numCylinders; ++c) {
             int shift = static_cast<int>(cfg.firingOffsetDeg[c] * 0.5);
@@ -1663,10 +1681,13 @@ float4 PS_Text(PSIn i) : SV_TARGET {
                                 "SYNCHRO GRIND! HOLD CLUTCH [C / SHIFT] OR DRAG CLUTCH PEDAL TO SHIFT GEARS",
                                 0.88f, { 1.00f, 0.42f, 0.22f, 1.0f });
             } else if (ctrl.manualClutchRequired) {
-                const char* hint = (ctrl.clutch >= 0.55)
-                    ? "CLUTCH DISENGAGED - PRESS [E/Q/1-6] TO SHIFT GEARS, THEN RELEASE TO LAUNCH"
-                    : "HOLD [C/SHIFT] OR DRAG CLUTCH >55% TO SHIFT GEARS (OR CLICK CLUTCH: AUTO)";
-                addTextCentered(midX + midW * 0.5f, cy + 43.0f, hint, 0.82f,
+                char hintBuf[96];
+                if (ctrl.clutch >= 0.55) {
+                    std::snprintf(hintBuf, sizeof(hintBuf), "CLUTCH DISENGAGED - PRESS [E/Q/1-%d] TO SHIFT GEARS, THEN RELEASE TO LAUNCH", cfg.numGears);
+                } else {
+                    std::snprintf(hintBuf, sizeof(hintBuf), "HOLD [C/SHIFT] OR DRAG CLUTCH >55%% TO SHIFT GEARS (OR CLICK CLUTCH: AUTO)");
+                }
+                addTextCentered(midX + midW * 0.5f, cy + 43.0f, hintBuf, 0.82f,
                                 (ctrl.clutch >= 0.55) ? Color4{ 0.36f, 0.92f, 0.72f, 1.0f } : Color4{ 0.62f, 0.70f, 0.82f, 1.0f });
             }
         } else if (ctrl.simMode == SimMode::AutoDrive) {

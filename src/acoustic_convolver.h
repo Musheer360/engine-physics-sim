@@ -359,6 +359,11 @@ private:
                 shellPeakGain = muffled ? 0.04f : 0.10f;
                 shellFreq1 = 560.0f; shellFreq2 = 1420.0f;
                 break;
+            case EngineId::LamborghiniAventador_SVJ:
+                irCutoffHz = muffled ? 2050.0f : 9600.0f; // Blistering high-mounted titanium 6-2-1 V12 F1 shriek open, civilized closed
+                shellPeakGain = muffled ? 0.04f : 0.12f;
+                shellFreq1 = 1320.0f; shellFreq2 = 3150.0f;
+                break;
         }
 
         // Physical mic distance & acoustic propagation delay at live c_amb(T)
@@ -372,10 +377,12 @@ private:
         float fdnLp = 0.22f;
 
         if (mic == MicPosition::DriverCockpit) {
-            // Open-air motorcycles have NO car firewall! Cars have ~2.1 m rear-exhaust path delta (~6.1 ms flight delay!)
-            irCutoffHz *= isMotorcycle ? 0.86f : 0.62f;
-            micDistM = isMotorcycle ? 1.4f : 2.8f;
+            // Open-air motorcycles have NO car firewall! Mid-rear SVJ V12 sits ~1.25 m behind cockpit; front-engine ~2.1 m!
+            bool isMidRearV12 = (eng == EngineId::LamborghiniAventador_SVJ);
+            irCutoffHz *= isMotorcycle ? 0.86f : (isMidRearV12 ? 0.72f : 0.62f);
+            micDistM = isMotorcycle ? 1.4f : (isMidRearV12 ? 2.0f : 2.8f);
             propagationDelayMs = isMotorcycle ? static_cast<float>(1000.0 * 0.45 / cAmb)
+                               : isMidRearV12 ? static_cast<float>(1000.0 * 1.25 / cAmb)
                                               : static_cast<float>(1000.0 * 2.10 / cAmb);
             diffuseAmp = isMotorcycle ? 0.008f : 0.014f;
             diffuseTauMs = 13.0f;

@@ -12,16 +12,17 @@ constexpr double FOUR_PI = 4.0 * PI;
 constexpr double DEG2RAD = PI / 180.0;
 constexpr double RAD2DEG = 180.0 / PI;
 
-constexpr int MAX_CYLINDERS = 8;
+constexpr int MAX_CYLINDERS = 12;
 
 enum class EngineId : int {
-    PorscheGT3_992    = 0, // Porsche 911 GT3 (992) MA2.75 4.0L Flat-6 Boxer (9,000 RPM)
-    ToyotaSupra_2JZ   = 1, // Toyota Supra MK4 (A80) 2JZ-GTE 3.0L Twin-Turbo I6 (7,200 RPM)
-    SuzukiHayabusa_G3 = 2, // Suzuki Hayabusa Gen 3 GSX1300R 1340cc Inline-4 (11,000 RPM)
-    MarutiSwift_K12N  = 3, // Maruti Suzuki Swift K12N DualJet 1.2L 16V I4 (India Car, 6,250 RPM)
-    RoyalEnfield_650  = 4, // Royal Enfield Interceptor 650 648cc 270-deg Parallel-Twin (India Bike, 7,500 RPM)
-    HeroSplendor_100  = 5, // Hero Splendor Plus 97.2cc 4-Speed Air-Cooled Single (India Commuter Bike, 8,800 RPM)
-    DodgeHellcat_62V8 = 6  // Dodge Challenger SRT Hellcat 6.2L Supercharged HEMI V8 (6,200 RPM)
+    PorscheGT3_992           = 0, // Porsche 911 GT3 (992) MA2.75 4.0L Flat-6 Boxer (9,000 RPM)
+    ToyotaSupra_2JZ          = 1, // Toyota Supra MK4 (A80) 2JZ-GTE 3.0L Twin-Turbo I6 (7,200 RPM)
+    SuzukiHayabusa_G3        = 2, // Suzuki Hayabusa Gen 3 GSX1300R 1340cc Inline-4 (11,000 RPM)
+    MarutiSwift_K12N         = 3, // Maruti Suzuki Swift K12N DualJet 1.2L 16V I4 (India Car, 6,250 RPM)
+    RoyalEnfield_650         = 4, // Royal Enfield Interceptor 650 648cc 270-deg Parallel-Twin (India Bike, 7,500 RPM)
+    HeroSplendor_100         = 5, // Hero Splendor Plus 97.2cc 4-Speed Air-Cooled Single (India Commuter Bike, 8,800 RPM)
+    DodgeHellcat_62V8        = 6, // Dodge Challenger SRT Hellcat 6.2L Supercharged HEMI V8 (6,200 RPM)
+    LamborghiniAventador_SVJ = 7  // Lamborghini Aventador SVJ (LP 770-4) L539 6.5L NA 60-deg V12 (8,700 RPM)
 };
 
 enum class EngineLayout : int {
@@ -30,7 +31,8 @@ enum class EngineLayout : int {
     Inline4         = 2,
     ParallelTwin270 = 3,
     SingleCyl       = 4,
-    V8Supercharged  = 5
+    V8Supercharged  = 5,
+    V12_60Deg       = 6
 };
 
 struct DynoPoint {
@@ -180,7 +182,7 @@ struct EngineConfig {
     // Transmission & Chassis Dynamics
     int numGears = 6;
     bool isMotorcycle = false;
-    std::array<double, 7> gearRatios = { 0.0, 3.75, 2.38, 1.72, 1.34, 1.08, 0.88 };
+    std::array<double, 8> gearRatios = { 0.0, 3.75, 2.38, 1.72, 1.34, 1.08, 0.88, 0.0 };
     double finalDriveStd = 3.968;
     double finalDriveAlt = 4.300;         // optional alternate final drive (992.2 S/T / JDM / rally diff)
     double rearTireRadius = 0.3504;       // m
@@ -1237,16 +1239,170 @@ inline EngineConfig makeDodgeHellcat_62V8() {
     return e;
 }
 
+// ============================================================================
+// 8. ITALIAN V12 FLAGSHIP: Lamborghini Aventador SVJ (LP 770-4) 6.5L L539 V12
+//    Researched 1:1 Factory Specs (Sant'Agata Bolognese, Italy):
+//    - 6,498.8 cc (95.0 mm bore x 76.4 mm stroke), 145.30 mm H-beam rods, 11.8:1 CR
+//    - 60-deg Even-Fire V12: 1-12-4-9-2-11-6-7-3-10-5-8 (60 deg intervals -> 6.0x F1 howl!)
+//      Bank 1 (Right, 1-6): 1-4-2-6-3-5 (0/120/240/360/480/600 deg)
+//      Bank 2 (Left, 7-12): 12-9-11-7-10-8 (60/180/300/420/540/660 deg)
+//    - 48-Valve DOHC Dual-VVT, SVJ Titanium Intake Valves, 4x 56mm Magneti Marelli DBW TBs
+//      + Dual Magnesium Plenums with 3-Stage Variable Geometry Intake Resonance Flaps
+//    - High-Mounted 6-2-1 Titanium-Alloy Active Exhaust merging into Central Silencer
+//    - Factory Output: 770 PS (566 kW / 759 hp) @ 8,500 RPM, 720 Nm @ 6,750 RPM, 8,700 RPM redline
+//    - Graziano 7-Speed ISR (3.909/2.438/1.810/1.458/1.185/0.967/0.844), 2.867 Final Drive,
+//      355/25 ZR21 Rear Tires, Haldex Gen IV AWD, ALA 2.0 Low-Drag Aero (>350 km/h Vmax!)
+// ============================================================================
+inline EngineConfig makeLamborghiniAventador_SVJ() {
+    EngineConfig e{};
+    e.id = EngineId::LamborghiniAventador_SVJ;
+    e.layout = EngineLayout::V12_60Deg;
+    e.shortName = "SVJ V12";
+    e.fullName = "Lamborghini Aventador SVJ 6.5L NA V12";
+    e.subtitle = "L539 60~ NA V12 | Ti Valves | 7-Spd ISR | 8,700 RPM";
+    e.firingOrderStr = "1-12-4-9-2-11-6-7-3-10-5-8";
+
+    // Exact official Lamborghini L539 geometry (6,498.8 cc, 145.30 mm rods, 11.8:1 CR)
+    e.numCylinders = 12;
+    e.bore = 0.0950;          // Exact 95.0 mm bore
+    e.stroke = 0.0764;        // Exact 76.4 mm stroke
+    e.conrodLength = 0.14530; // Exact L539 OEM 145.30 mm forged H-beam conrods
+    e.compressionRatio = 11.8;
+
+    // Exact 60-degree V12 even-fire mapping for 1-12-4-9-2-11-6-7-3-10-5-8:
+    //   Bank 0 (Bank 1, cyls 1..6):  #1(0), #2(240), #3(480), #4(120), #5(600), #6(360)
+    //   Bank 1 (Bank 2, cyls 7..12): #7(420), #8(660), #9(180), #10(540), #11(300), #12(60)
+    //   Shared 6-throw crankpins: (1,7), (2,8), (3,9), (4,10), (5,11), (6,12) -> 0 free forces/moments!
+    e.firingOffsetDeg = {   0.0, 240.0, 480.0, 120.0, 600.0, 360.0,
+                          420.0, 660.0, 180.0, 540.0, 300.0,  60.0 };
+    e.cylBank         = { 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1 };
+    e.cylNumber       = { 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12 };
+
+    e.massRecip = 0.485;     // Forged 95 mm Al piston + 21 mm pin + H-beam small end
+    e.engineInertia = 0.305; // 24.6 kg forged V12 crank + SVJ -13% lightened flywheel + twin-disc ISR clutch
+
+    // SVJ 48-Valve DOHC Dual-VVT Valvetrain with Lightweight Titanium Intake Valves
+    e.intakeValvesPerCyl = 2;
+    e.exhaustValvesPerCyl = 2;
+    e.intakeValveDiam = 0.0372;  // 37.2 mm SVJ titanium intake valves (39.2% of 95 mm bore)
+    e.exhaustValveDiam = 0.0318; // 31.8 mm sodium-filled exhaust valves
+    e.valveStemDiam = 0.0055;
+    e.intakeMaxLift = 0.0116;
+    e.exhaustMaxLift = 0.0108;
+    e.portCdScale = 0.928;       // Calibrated SVJ high-flow 48V DOHC port flow coefficient
+    e.baseEVO = 122.0; e.baseEVC = 382.0;
+    e.baseIVO = 336.0; e.baseIVC = 630.0;
+    e.hasVarioCam = true;        // Continuous Dual-VVT (intake & exhaust camshafts)
+    e.varioCamAuthority = 42.0;
+
+    // 4x 55 mm Magneti Marelli DBW Throttle Bodies (2 per bank) + Dual Cast-Magnesium 3-Stage VIS Plenums
+    e.isITB = false;
+    e.singleIntakePlenum = false;
+    e.intakeRunnerTapGain = 0.34f; // Crisp open-bay magnesium plenum + 12-runner resonance snarl
+    e.intakeSnorkelAcousticLoss = 76.0f;
+    e.hasTurbo = false;
+    e.hasSupercharger = false;
+    e.isDriveByWire = true;
+    e.throttleDelaySec = 0.008;  // Corsa-spec Magneti Marelli DBW ECU (~8 ms)
+    e.throttleSlewOpen = 14.0;   // Razor-sharp 4x 55 mm DBW butterfly transit
+    e.throttleSlewClose = 19.0;
+    e.throttleCurveExp = 1.18;   // Direct motorsport SVJ Corsa throttle map
+    e.pedalTravelOpenSec = 0.078;
+    e.pedalTravelCloseSec = 0.062;
+    e.throttleDiam = 0.0370;     // Equivalent per-cyl area of 4x 64 mm SVJ TBs (2 per bank -> >82% snorkel area at WOT: zero choke!)
+    e.intakeRunnerLen = 0.316;   // Authentic arched L539 magnesium V-valley runner (316 mm -> 720 Nm @ 6.75k & 770 PS @ 8.5k!)
+    e.intakeRunnerDiam = 0.0462;
+    e.plenumBankVol = 0.0026;    // 5.2 L total compact cast-magnesium V-valley plenums (2.6 L/bank -> Helmholtz peak fills 5k!)
+    e.snorkelLen = 0.095;
+    e.snorkelDiam = 0.094;       // Matched to dual-64 mm bank TB area (pure unchoked inertial Helmholtz ram at WOT!)
+
+    // High-Mounted Equal-Length 6-into-2-into-1 Titanium-Alloy Exhaust -> Merged Central SVJ Active Silencer!
+    // Merging both banks at the central SVJ silencer cancels 3x/9x and doubles 6.0x/12.0x F1 V12 howl!
+    // All 12 equal-length primaries (0.580..0.595 m) sit above the 0.470 m single-step CFL bound -> fast CPU!
+    e.dualBankExhaust = true;
+    e.singleExitExhaust = false;
+    e.mergeExhaustAtMuffler = true;  // True SVJ central merged rear titanium box -> razor-sharp 6.0x / 12.0x V12 scream!
+    e.hasActiveExhaust = true;       // Vacuum-actuated SVJ active exhaust valves (dramatic quiet/loud contrast!)
+    e.hasHelmholtzDroneTrap = true;  // Anti-drone cruise chamber active when valves close
+    e.fixedExhaustValveOpen = 1.0f;
+    e.mufflerBaffleDamp = 310.0f;
+    e.exhTailpipeAcLoss = 16.0f;
+    e.hasOverrunBurble = true;
+    e.overrunBurbleGain = 0.34f;     // Crisp motorsport SVJ lift-off overrun crackle/burble (0 clicks!)
+    e.headerBarkGain = 1.22f;        // Thin-wall titanium 6-2-1 high-RPM F1 scream sheen
+    e.acousticPresenceGain = 1.00f;
+    e.gearWhineGain = 0.0f;          // Helical Graziano 7-speed ISR (zero synthetic gear whine!)
+    e.exhCollectorVol = 0.00115;     // Compact 1.15 L 6-into-1 merge cone per bank (mid-rear V12 packaging -> zero 5k anti-node!)
+    e.exhPrimaryLen = { 0.580, 0.587, 0.595, 0.595, 0.587, 0.580,
+                        0.580, 0.587, 0.595, 0.595, 0.587, 0.580 }; // Equal-length 6-2-1 headers (3/4-wave @ 850Hz + single-step CFL!)
+    e.exhPrimaryDiam = 0.0485;
+    e.exhCollectorLen = 0.275;       // Short rear-mid-engine V12 collector-to-silencer pipe -> blistering 6x/12x scream!
+    e.exhCollectorDiam = 0.0800;
+    e.exhTailpipeLen = 0.340;        // Short high-mounted twin central SVJ tailpipes -> -21 dB @ 850 Hz (6.0x)!
+    e.exhTailpipeDiam = 0.0840;
+    e.exhMufflerVol = 0.0155;        // Shared central high-mounted titanium rear silencer
+    e.exhCatResistance = 24.0f;      // Low-backpressure SVJ motorsport catalysts
+    e.xPipeArea = 0.00220f;
+
+    e.idleRpm = 850.0;
+    e.iacvInit = 0.352;
+    e.redlineRpm = 8700.0;           // Official Aventador SVJ 8,700 RPM redline!
+    e.revLimitCutRpm = 8740.0;
+    e.revLimitResumeRpm = 8655.0;
+    e.revLimitCutHoldSec = 0.048;    // Razor-sharp ~14 Hz F1-like V12 fuel cut!
+    e.coldStartFlareRatio = 1.78;    // Theatrical ~1,510 RPM Lamborghini V12 cold-start bark!
+    e.bankGravityCos = 0.8660254;    // 60-deg V12 -> banks angled 30 deg from vertical (cos 30 = 0.866025)
+    e.tachMaxRpm = 10000.0;
+    e.starterRpm = 260.0;
+    e.starterTorque = 320.0;         // High-torque V12 planetary flywheel starter
+    e.baseSparkLow = 11.0;
+    e.baseSparkHigh = 23.0;
+    e.baseBurnDurDeg = 37.5;         // Compact 95 mm pent-roof fast burn for 8,700 RPM
+    e.wotLambda = 0.91;
+    e.fmepScale = 0.97;              // 12-cyl 7-bearing + 48V DOHC dry-sump motorsport bottom end
+    e.cyclicDispersion = 0.012;      // Silky 12-cylinder inherently balanced primary & secondary harmonics
+    e.blockFreqs[0] = 980.0f; e.blockFreqs[1] = 2040.0f; e.blockFreqs[2] = 3580.0f; // Rigid open-deck Al-Si V12 block
+    e.valveFreqs[0] = 4700.0f; e.valveFreqs[1] = 7350.0f;                           // Crisp 48-valve Ti valvetrain
+
+    // Exact Official Graziano 7-Speed ISR Ratios & 2.867 Rear Final Drive + Haldex Gen IV AWD
+    e.numGears = 7;
+    e.isMotorcycle = false;
+    e.gearRatios = { 0.0, 3.909, 2.438, 1.810, 1.458, 1.185, 0.967, 0.844 };
+    e.finalDriveStd = 2.867;         // Exact official Aventador SVJ rear final drive
+    e.finalDriveAlt = 3.080;         // Shorter optional track/hillclimb final drive
+    e.rearTireRadius = 0.3495;       // Exact 355/25 ZR21 Pirelli P Zero Trofeo R dynamic loaded radius
+    e.vehicleMassKg = 1650.0;        // 1,525 kg dry + ~50 kg fluids/fuel + 75 kg driver = 1,650 kg
+    e.aeroCdA = 0.775;               // ALA 2.0 active low-drag straight-line stall mode (Cd ~0.362 * 2.14 m^2 -> >352 km/h!)
+    e.rollingResist = 0.0135;
+    e.drivetrainEff = 0.890;         // Haldex Gen IV AWD + ISR single-clutch transaxle efficiency
+    e.maxBrakeForceN = 23500.0;      // 400 mm / 380 mm Carbon-Ceramic Brembo 6-piston brakes
+    e.maxClutchTorque = 1080.0;      // Twin-plate dry ISR racing clutch
+    e.tireMu = 1.38;                 // OEM Pirelli P Zero Trofeo R (SVJ Nürburgring 6:44 spec!)
+    e.drivenAxleFrac = 0.98;         // Haldex Gen IV AWD launch traction (~1.35g -> exact 2.8 s 0-100 km/h!)
+
+    // Official Lamborghini Aventador SVJ Factory Dyno Curve (770 PS @ 8,500 RPM, 720 Nm @ 6,750 RPM)
+    e.dynoGraphMaxY = 840.0;
+    e.factoryDynoRef = {
+        { 1500.0, 450.0,  96.1 }, { 2000.0, 495.0, 141.0 }, { 3000.0, 560.0, 239.2 },
+        { 4000.0, 620.0, 353.1 }, { 5000.0, 668.0, 475.5 }, { 6000.0, 705.0, 602.3 },
+        { 6750.0, 720.0, 692.0 }, { 7500.0, 696.0, 743.2 }, { 8000.0, 668.0, 760.9 },
+        { 8500.0, 636.3, 770.0 }, { 8700.0, 614.0, 760.6 }
+    };
+    e.finalize();
+    return e;
+}
+
 inline EngineConfig makeEngineConfig(EngineId id) {
     switch (id) {
-        case EngineId::ToyotaSupra_2JZ:   return makeToyotaSupra_2JZGTE();
-        case EngineId::SuzukiHayabusa_G3: return makeSuzukiHayabusa_Gen3();
-        case EngineId::MarutiSwift_K12N:  return makeMarutiSwift_K12N();
-        case EngineId::RoyalEnfield_650:  return makeRoyalEnfield_650();
-        case EngineId::HeroSplendor_100:  return makeHeroSplendor_100();
-        case EngineId::DodgeHellcat_62V8: return makeDodgeHellcat_62V8();
+        case EngineId::ToyotaSupra_2JZ:          return makeToyotaSupra_2JZGTE();
+        case EngineId::SuzukiHayabusa_G3:        return makeSuzukiHayabusa_Gen3();
+        case EngineId::MarutiSwift_K12N:         return makeMarutiSwift_K12N();
+        case EngineId::RoyalEnfield_650:         return makeRoyalEnfield_650();
+        case EngineId::HeroSplendor_100:         return makeHeroSplendor_100();
+        case EngineId::DodgeHellcat_62V8:        return makeDodgeHellcat_62V8();
+        case EngineId::LamborghiniAventador_SVJ: return makeLamborghiniAventador_SVJ();
         case EngineId::PorscheGT3_992:
-        default:                          return makePorscheGT3_992();
+        default:                                 return makePorscheGT3_992();
     }
 }
 

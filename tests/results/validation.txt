@@ -2,7 +2,7 @@
   ENGINE: Porsche 911 GT3 (992) 4.0L Flat-6 [STOCK SPEC]
   Disp: 3995.8 cc | Bore x Stroke: 102.0 x 81.5 mm | CR: 13.3:1 | Firing: 1-6-2-4-3-5
 ===========================================================================
-  [IDLE] Mean:  845.5 rpm (target 850, filtered span 13.8) | MAP: -61.1 kPa | AudioRMS: 0.025 | CPU: 20.8% of 1 core | NaN: NONE
+  [IDLE] Mean:  845.5 rpm (target 850, filtered span 13.8) | MAP: -61.1 kPa | AudioRMS: 0.025 | CPU: 20.6% of 1 core | NaN: NONE
   [DYNO] RPM    | Sim Nm          (Ref Nm) | Sim PS  (Ref PS) | VE%    | Boost  | Pmax   | ExhC 
          -------+--------------------------+-----------------+--------+--------+--------+------
            1500 |   300.6  ( 295.0)   1.9% |   66.3  (  63.0) |  71.4% | +0.00b |  64.5b |  596C | AFR 13.52 | actual 1537 rpm
@@ -27,7 +27,7 @@
   ENGINE: Toyota Supra MK4 (A80) 3.0L 2JZ-GTE [STOCK SPEC]
   Disp: 2997.3 cc | Bore x Stroke: 86.0 x 86.0 mm | CR: 8.5:1 | Firing: 1-5-3-6-2-4
 ===========================================================================
-  [IDLE] Mean:  670.2 rpm (target 720, filtered span 52.9) | MAP: -79.7 kPa | AudioRMS: 0.035 | CPU: 22.3% of 1 core | NaN: NONE
+  [IDLE] Mean:  670.2 rpm (target 720, filtered span 52.9) | MAP: -79.7 kPa | AudioRMS: 0.035 | CPU: 22.1% of 1 core | NaN: NONE
   [DYNO] RPM    | Sim Nm          (Ref Nm) | Sim PS  (Ref PS) | VE%    | Boost  | Pmax   | ExhC 
          -------+--------------------------+-----------------+--------+--------+--------+------
            1500 |   217.1  ( 210.0)   3.4% |   47.2  (  44.8) |  80.1% | +0.01b |  35.1b |  726C | AFR 12.35 | actual 1523 rpm
@@ -52,7 +52,7 @@
   ENGINE: Toyota Supra MK4 (A80) 3.0L 2JZ-GTE [STAGE-2]
   Disp: 2997.3 cc | Bore x Stroke: 86.0 x 86.0 mm | CR: 8.5:1 | Firing: 1-5-3-6-2-4
 ===========================================================================
-  [IDLE] Mean:  719.2 rpm (target 720, filtered span 36.6) | MAP: -80.6 kPa | AudioRMS: 0.038 | CPU: 22.5% of 1 core | NaN: NONE
+  [IDLE] Mean:  719.2 rpm (target 720, filtered span 36.6) | MAP: -80.6 kPa | AudioRMS: 0.038 | CPU: 22.2% of 1 core | NaN: NONE
   [DYNO] rpm | Nm | PS | VE | boost | Pmax | EGT | AFR | measured rpm
          -------+--------------------------+-----------------+--------+--------+--------+------
            1500 |   217.5 Nm |   47.3 PS |  80.1% | +0.01b |  35.2b |  726C | AFR 12.35 | actual 1524 rpm
@@ -78,7 +78,7 @@
   ENGINE: Suzuki Hayabusa Gen 3 (GSX1300R) 1340cc [STOCK SPEC]
   Disp: 1339.8 cc | Bore x Stroke: 81.0 x 65.0 mm | CR: 12.5:1 | Firing: 1-2-4-3
 ===========================================================================
-  [IDLE] Mean: 1148.1 rpm (target 1150, filtered span 47.3) | MAP: -60.5 kPa | AudioRMS: 0.035 | CPU: 18.2% of 1 core | NaN: NONE
+  [IDLE] Mean: 1148.1 rpm (target 1150, filtered span 47.3) | MAP: -60.5 kPa | AudioRMS: 0.035 | CPU: 17.9% of 1 core | NaN: NONE
   [DYNO] RPM    | Sim Nm          (Ref Nm) | Sim PS  (Ref PS) | VE%    | Boost  | Pmax   | ExhC 
          -------+--------------------------+-----------------+--------+--------+--------+------
            2000 |   100.4  (  88.0)  14.1% |   29.5  (  25.1) |  78.5% | +0.00b |  36.6b |  717C | AFR 13.38 | actual 2039 rpm
@@ -130,7 +130,7 @@
   ENGINE: Royal Enfield Interceptor 650 Twin (India) [STOCK SPEC]
   Disp: 647.9 cc | Bore x Stroke: 78.0 x 67.8 mm | CR: 9.5:1 | Firing: 1-2 (270~/450~)
 ===========================================================================
-  [IDLE] Mean: 1219.3 rpm (target 1200, filtered span 26.0) | MAP: -46.5 kPa | AudioRMS: 0.019 | CPU: 14.3% of 1 core | NaN: NONE
+  [IDLE] Mean: 1219.3 rpm (target 1200, filtered span 26.0) | MAP: -46.5 kPa | AudioRMS: 0.019 | CPU: 14.1% of 1 core | NaN: NONE
   [DYNO] RPM    | Sim Nm          (Ref Nm) | Sim PS  (Ref PS) | VE%    | Boost  | Pmax   | ExhC 
          -------+--------------------------+-----------------+--------+--------+--------+------
            2000 |    44.2  (  41.0)   7.9% |   13.1  (  11.7) |  78.2% | +0.00b |  32.5b |  754C | AFR 13.23 | actual 2022 rpm
@@ -179,7 +179,7 @@
   ENGINE: Dodge Challenger SRT Hellcat 6.2L SC HEMI V8 [STOCK SPEC]
   Disp: 6165.6 cc | Bore x Stroke: 103.9 x 90.9 mm | CR: 9.5:1 | Firing: 1-8-4-3-6-5-7-2
 ===========================================================================
-  [IDLE] Mean:  622.0 rpm (target 620, filtered span 43.5) | MAP: -80.3 kPa | AudioRMS: 0.044 | CPU: 25.1% of 1 core | NaN: NONE
+  [IDLE] Mean:  622.0 rpm (target 620, filtered span 43.5) | MAP: -80.3 kPa | AudioRMS: 0.044 | CPU: 25.0% of 1 core | NaN: NONE
   [DYNO] RPM    | Sim Nm          (Ref Nm) | Sim PS  (Ref PS) | VE%    | Boost  | Pmax   | ExhC 
          -------+--------------------------+-----------------+--------+--------+--------+------
            1500 |   745.5  ( 680.0)   9.6% |  165.3  ( 145.1) | 122.7% | +0.52b |  75.7b |  660C | AFR 12.05 | actual 1551 rpm
@@ -204,7 +204,7 @@
   ENGINE: Dodge Challenger SRT Hellcat 6.2L SC HEMI V8 [REDEYE]
   Disp: 6165.6 cc | Bore x Stroke: 103.9 x 90.9 mm | CR: 9.5:1 | Firing: 1-8-4-3-6-5-7-2
 ===========================================================================
-  [IDLE] Mean:  620.9 rpm (target 620, filtered span 43.5) | MAP: -80.2 kPa | AudioRMS: 0.044 | CPU: 25.6% of 1 core | NaN: NONE
+  [IDLE] Mean:  620.9 rpm (target 620, filtered span 43.5) | MAP: -80.2 kPa | AudioRMS: 0.044 | CPU: 25.1% of 1 core | NaN: NONE
   [DYNO] rpm | Nm | PS | VE | boost | Pmax | EGT | AFR | measured rpm
          -------+--------------------------+-----------------+--------+--------+--------+------
            1500 |   795.0 Nm |  176.8 PS | 134.4% | +0.67b |  80.5b |  653C | AFR 12.05 | actual 1554 rpm
@@ -224,5 +224,31 @@
   [ROAD 0-100] Simulated Clutch-Launch 0-100 km/h: 4.20 s (shifted to gear 2)
   [FFT @ 6000 RPM] Expected Firing Order 4.0x = 400.0 Hz | WOT RMS: 0.181
      Top 4 Peaks: 398Hz(3.98x,-28dB)  199Hz(1.99x,-32dB)  299Hz(2.99x,-34dB)  803Hz(8.03x,-35dB)  
+  [RESULT] PASS | NaN/Inf: NONE
+
+===========================================================================
+  ENGINE: Lamborghini Aventador SVJ 6.5L NA V12 [STOCK SPEC]
+  Disp: 6498.5 cc | Bore x Stroke: 95.0 x 76.4 mm | CR: 11.8:1 | Firing: 1-12-4-9-2-11-6-7-3-10-5-8
+===========================================================================
+  [IDLE] Mean:  860.2 rpm (target 850, filtered span 14.2) | MAP: -76.2 kPa | AudioRMS: 0.009 | CPU: 30.3% of 1 core | NaN: NONE
+  [DYNO] RPM    | Sim Nm          (Ref Nm) | Sim PS  (Ref PS) | VE%    | Boost  | Pmax   | ExhC 
+         -------+--------------------------+-----------------+--------+--------+--------+------
+           1500 |   443.9  ( 450.0)  -1.4% |   97.7  (  96.1) |  68.3% | +0.00b |  58.7b |  640C | AFR 13.38 | actual 1541 rpm
+           2000 |   490.0  ( 495.0)  -1.0% |  140.0  ( 141.0) |  73.5% | +0.00b |  64.2b |  661C | AFR 13.38 | actual 2006 rpm
+           3000 |   525.2  ( 560.0)  -6.2% |  225.1  ( 239.2) |  77.1% | +0.00b |  70.6b |  692C | AFR 13.38 | actual 3009 rpm
+           4000 |   617.6  ( 620.0)  -0.4% |  352.9  ( 353.1) |  89.7% | +0.00b |  82.8b |  704C | AFR 13.38 | actual 4012 rpm
+           5000 |   658.4  ( 668.0)  -1.4% |  469.6  ( 475.5) |  96.9% | +0.00b |  91.8b |  714C | AFR 13.38 | actual 5008 rpm
+           6000 |   716.5  ( 705.0)   1.6% |  613.2  ( 602.3) | 107.4% | +0.00b | 103.2b |  739C | AFR 13.38 | actual 6011 rpm
+           6750 |   722.9  ( 720.0)   0.4% |  695.3  ( 692.0) | 111.2% | +0.00b | 107.4b |  766C | AFR 13.38 | actual 6755 rpm
+           7500 |   698.3  ( 696.0)   0.3% |  746.1  ( 743.2) | 110.3% | +0.00b | 106.1b |  789C | AFR 13.38 | actual 7503 rpm
+           8000 |   667.9  ( 668.0)  -0.0% |  760.9  ( 760.9) | 108.5% | +0.00b | 105.2b |  811C | AFR 13.38 | actual 8002 rpm
+           8500 |   638.4  ( 636.3)   0.3% |  772.8  ( 770.0) | 107.1% | +0.00b | 105.8b |  841C | AFR 13.38 | actual 8502 rpm
+           8700 |   613.3  ( 614.0)  -0.1% |  759.7  ( 760.6) | 104.4% | +0.00b | 103.9b |  850C | AFR 13.38 | actual 8700 rpm
+  [PEAK] 722.9 Nm at 6755 rpm, 772.8 PS at 8502 rpm | power-balance Vmax estimate 359.9 km/h
+  [CURVE MATCH] vs stock reference points: torque 2.06%, power 1.99% RMS | 2k+ subset 2.12%
+  [REDLINE DROP] Peak 8844 -> Lift 8724 -> Min 879 -> Settled 881 RPM (Target 850) | PASS
+  [ROAD 0-100] Simulated Clutch-Launch 0-100 km/h: 2.99 s (shifted to gear 1)
+  [FFT @ 8500 RPM] Expected Firing Order 6.0x = 850.0 Hz | WOT RMS: 0.240
+     Top 4 Peaks: 850Hz(6.00x,-22dB)  1699Hz(11.99x,-37dB)  990Hz(6.99x,-44dB)  2549Hz(17.99x,-44dB)  
   [RESULT] PASS | NaN/Inf: NONE
 

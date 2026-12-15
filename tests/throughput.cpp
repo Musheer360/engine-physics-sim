@@ -21,15 +21,22 @@ int main(){
 #endif
     _MM_SET_FLUSH_ZERO_MODE(_MM_FLUSH_ZERO_ON);
     _MM_SET_DENORMALS_ZERO_MODE(_MM_DENORMALS_ZERO_ON);
-    auto id=EngineId::DodgeHellcat_62V8;
-    auto state=std::make_unique<GT3EngineSimulator>(id);
-    SimControls c;
-    c.engineId=id;
-    c.simMode=SimMode::DynoHold;
-    c.dynoHoldRpm=5900;
-    c.throttle=1;
-    for (bool high:{false,true}) {
-        c.highBoostMode=high;
+    struct Case { const char* label; EngineId id; bool high; double rpm; };
+    const Case cases[3] = {
+        { "V8",     EngineId::DodgeHellcat_62V8,        false, 5900.0 },
+        { "Redeye", EngineId::DodgeHellcat_62V8,        true,  5900.0 },
+        { "SVJ-V12",EngineId::LamborghiniAventador_SVJ, false, 8500.0 }
+    };
+    auto state=std::make_unique<GT3EngineSimulator>(cases[0].id);
+    for (const auto& tc : cases) {
+        state->selectEngine(tc.id, true);
+        SimControls c;
+        c.engineId=tc.id;
+        c.highBoostMode=tc.high;
+        c.simMode=SimMode::DynoHold;
+        c.dynoHoldRpm=tc.rpm;
+        c.throttle=1;
+        state->omega=tc.rpm*TWO_PI/60.0;
         double sum=0;
 #if defined(_WIN32)
         double busy=0;
@@ -53,10 +60,10 @@ int main(){
             }
 #endif
             if (!std::isfinite(sum) || sum<=0) return 1;
-            printf("%s %s CPU wall/realtime %.2f%% rpm=%.0f sum=%.1f\n",high?"Redeye":"V8",trial?"test":"warm",seconds*50,state->omega*60/TWO_PI,sum);
+            printf("%s %s CPU wall/realtime %.2f%% rpm=%.0f sum=%.1f\n",tc.label,trial?"test":"warm",seconds*50,state->omega*60/TWO_PI,sum);
         }
 #if defined(_WIN32)
-        printf("%s thread CPU %.2f%% of one core over 6 simulated seconds\n",high?"Redeye":"V8",busy*100/6);
+        printf("%s thread CPU %.2f%% of one core over 6 simulated seconds\n",tc.label,busy*100/6);
 #endif
     }
 }

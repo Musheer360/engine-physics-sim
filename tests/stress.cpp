@@ -56,7 +56,7 @@ struct Rig {
         }
         s.reset();
         check(!h.locked()&&!h.snapped&&!h.burned&&!h.failedGear&&h.clutchScale==1&&h.beltWear==0&&
-            h.synchro==std::array<double,7>{}&&h.teeth==std::array<double,7>{}&&s.omega>0&&
+            h.synchro==std::array<double,8>{}&&h.teeth==std::array<double,8>{}&&s.omega>0&&
             s.veSmooth==0&&s.peakPSmoothBar==1&&s.impactEnv==0&&s.beltEnv==0,"warm reset");
         s.reset(false);
         check(s.omega==0 && std::abs(h.oilC-(s.env.ambientTempK-273.15))<1e-6 &&

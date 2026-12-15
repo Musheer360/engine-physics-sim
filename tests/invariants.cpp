@@ -12,20 +12,21 @@ int main(){
     auto check=[&](bool ok,const char* tag) {if(!ok && ++bad<20) printf("FAIL %s\n",tag);};
     auto state=std::make_unique<GT3EngineSimulator>();
     auto& s=*state;
-    const char* sequence[]={"162435","153624","1243","1342","12","1","18436572"};
-    for (int id=0;id<7;++id) {
+    const char* sequence[]={"1-6-2-4-3-5","1-5-3-6-2-4","1-2-4-3","1-3-4-2","1-2","1","1-8-4-3-6-5-7-2","1-12-4-9-2-11-6-7-3-10-5-8"};
+    for (int id=0;id<8;++id) {
         s.selectEngine(EngineId(id));
         const auto& cfg=s.cfg;
         double vmin=computeKinematics(cfg,0).volume, vmax=computeKinematics(cfg,PI).volume;
         check(std::abs(vmax/vmin-cfg.compressionRatio)<1e-8,"compression");
         check(std::abs((vmax-vmin)*cfg.numCylinders-cfg.displacementTotal)<1e-10,"displacement");
-        std::array<int,8> indices{0,1,2,3,4,5,6,7};
+        std::array<int,MAX_CYLINDERS> indices{0,1,2,3,4,5,6,7,8,9,10,11};
         std::sort(indices.begin(),indices.begin()+cfg.numCylinders,[&](int a,int b){
             return cfg.firingOffsetDeg[a]<cfg.firingOffsetDeg[b];});
         std::string order;
         for(int j=0;j<cfg.numCylinders;++j) {
             int i=indices[j];
-            order+=char('0'+cfg.cylNumber[i]);
+            if (j) order+='-';
+            order+=std::to_string(cfg.cylNumber[i]);
             double offset=id==4 ? j*270. : j*720./cfg.numCylinders;
             check(std::abs(cfg.firingOffsetDeg[i]-offset)<1e-6,"phase");
             check(cfg.cylBank[i]==0 || cfg.cylBank[i]==1,"bank");
@@ -148,10 +149,10 @@ int main(){
     next.simMode=SimMode::DynoHold;
     next.dynoHoldRpm=4200;
     float prevL=0,prevR=0,jump=0;
-    for(int k=0;k<10;++k) {
-        next.engineId=EngineId(k<7?k:6);
-        if (k==7 || k==8) host->requestReset(k==8);
-        if (k==9) { next.simMode=SimMode::AutoDrive; next.triggerAutoDrive=true; }
+    for(int k=0;k<11;++k) {
+        next.engineId=EngineId(k<8?k:7);
+        if (k==8 || k==9) host->requestReset(k==9);
+        if (k==10) { next.simMode=SimMode::AutoDrive; next.triggerAutoDrive=true; }
         host->setControls(next);
         host->pullControlsFromMailbox(live);
         check(host->sim.cfg.id==next.engineId,"mailbox selection");
@@ -161,8 +162,8 @@ int main(){
             if (n<480) jump=std::max({jump,std::abs(l-prevL),std::abs(r-prevR)});
             prevL=l; prevR=r;
         }
-        if (k==7) check(host->sim.omega==0,"stopped reset");
-        if (k==9) check(host->sim.autoDriveActive && !live.triggerAutoDrive,"auto edge");
+        if (k==8) check(host->sim.omega==0,"stopped reset");
+        if (k==10) check(host->sim.autoDriveActive && !live.triggerAutoDrive,"auto edge");
     }
     printf("host transition max step %.6f\n",jump);
     check(jump<0.15f,"switch step");

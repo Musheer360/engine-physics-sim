@@ -18,13 +18,13 @@ struct MechanicalHealth {
     double wallJ{}, frictionJ{}, slipJ{}, tireJ{}, tireW{}, starterJ{}, meanOmega{}, lastOmega{};
     double beltVelocity{}, maxPressure{}, grindIntensity{}, shockJ{};
     int ticks{}, poppedGear{}, failedGear{};
-    uint8_t strippedMask{};
-    std::array<double,7> synchro{}, teeth{};
+    uint16_t strippedMask{};
+    std::array<double,8> synchro{}, teeth{};
     bool burned{}, snapped{}, fan{}, air{}, protectedMode{};
     float impact{}, snap{}, clunk{}, ping{};
     bool locked() const noexcept { return failure != Failure::None; }
     bool isGearStripped(int g) const noexcept {
-        return g >= 1 && g <= 6 && (((strippedMask & static_cast<uint8_t>(1u << g)) != 0) || teeth[g] >= 1.0);
+        return g >= 1 && g <= 7 && (((strippedMask & static_cast<uint16_t>(1u << g)) != 0) || teeth[g] >= 1.0);
     }
     bool anyGearStripped() const noexcept { return strippedMask != 0; }
 
@@ -78,7 +78,7 @@ struct MechanicalHealth {
         teeth[g] = std::min(1.,teeth[g] + 0.56*overload*overload);
         if (teeth[g] >= 1) {
             failedGear = g;
-            strippedMask |= static_cast<uint8_t>(1u << g);
+            strippedMask |= static_cast<uint16_t>(1u << g);
             clunk = 1;
         }
         else if (synchro[g] > 0.65 && peak*synchro[g] > c.maxClutchTorque) {

@@ -47,4 +47,11 @@ F7 bore/stroke/rod=103.90/90.90/157.5mm CR=9.50 reciprocating=0.7200kg inertia=0
   cold catch=0.573s peak=1761 rpm starter=21.12C batteryMin=0.99924 head/oil=20.25/20.40C
   warm WOT t10/t90=30.6/134.3ms rpm=4961 charge/runner=51.3/99.7C TgasMax=2682K EGT=800C header/collector/silencerWall/gas=627/843/300/843C head/oil=93.4/101.5C
   DFCO=1.803s post-lift=657rpm bump=2554rpm Pmax=6.2bar running in neutral=820rpm
+F8 bore/stroke/rod=95.00/76.40/145.3mm CR=11.80 reciprocating=0.4850kg inertia=0.3050kg.m2
+  valves I/E mm=37.20/31.80 lift=11.60/10.80 timing I=336..630 E=122..382 VVT=1 plate delay=8.0ms slew=14.0/s
+  runner=316.0x46.2mm plenum=2.60L snorkel=95.0x94.0mm primary lengths mm 580 587 595 595 587 580 580 587 595 595 587 580 d=48.5mm collector=275.0x80.0mm muffler=15.50L cat loss=24.0 tail=340.0x84.0mm
+  ratios 3.909 2.438 1.810 1.458 1.185 0.967 0.844 final=2.867/3.080 mass=1650.0kg CdA=0.7750m2 Crr=0.0135 mu=1.38 tire=0.3495m clutch=1080.0Nm
+  cold catch=0.488s peak=2290 rpm starter=20.89C batteryMin=0.99936 head/oil=20.34/20.56C
+  warm WOT t10/t90=17.8/86.2ms rpm=6961 charge/runner=23.7/43.0C TgasMax=2767K EGT=769C header/collector/silencerWall/gas=533/774/283/779C head/oil=94.2/104.8C
+  DFCO=0.955s post-lift=872rpm bump=2641rpm Pmax=20.0bar running in neutral=991rpm
 operating point failures=0

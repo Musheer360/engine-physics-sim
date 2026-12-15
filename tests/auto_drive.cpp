@@ -6,7 +6,7 @@
 using namespace gt3;
 int main(int argc, char** argv) {
     int failures = 0;
-    for (int index = 0; index < 7; ++index) {
+    for (int index = 0; index < 8; ++index) {
         if (argc > 1 && index != std::atoi(argv[1])) continue;
         auto id = EngineId(index);
         auto engine = std::make_unique<GT3EngineSimulator>(id);
@@ -56,7 +56,7 @@ int main(int argc, char** argv) {
         // Must traverse all 15 phases (0..14 = 0x7fff), rev hard in neutral (>=80% redline),
         // settle back near idle before launching, push near redline (>=94% redline) in gears,
         // and reach strong high-speed top-gear pull cleanly with zero stalls & zero limiter cuts!
-        constexpr double minVmaxKmh[7] = { 300.0, 255.0, 294.0, 155.0, 160.0, 76.0, 305.0 };
+        constexpr double minVmaxKmh[8] = { 300.0, 255.0, 294.0, 155.0, 160.0, 76.0, 305.0, 330.0 };
         ok &= phases == 32767 && stalls == 0 && cuts==0 && hi-lo<2.5 && throttleTravel<1.5 && !s.health.locked() && !s.health.burned && !s.health.snapped && s.autoDriveCompleted && !gear &&
             s.vehicleSpeed == 0 && up == s.cfg.numGears-1 && up == down &&
             std::abs(hold - 192000) <= 1 && downRpm <= s.cfg.redlineRpm &&

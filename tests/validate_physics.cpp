@@ -190,8 +190,8 @@ static bool validateOneEngine(EngineId id, bool highBoost = false) {
         SimControls rctrl{}; rctrl.engineId = id; rctrl.simMode = SimMode::RoadManual;
         rctrl.highBoostMode=highBoost; rctrl.ignitionOn = true; rctrl.exhMode = ExhaustValveMode::ForceOpen;
         rctrl.gear = 1; rctrl.clutch = 1.0; rctrl.throttle = 0.75;
-        // Build launch RPM (50% of nominal redline, 66% for turbo cars to pre-spool) with the clutch open.
-        double launchRpm = cfg.redlineRpm * (cfg.hasTurbo ? 0.66 : 0.50);
+        // Build launch RPM (50% of nominal redline, 66% for turbo/AWD-ISR Thrust Mode launch control) with clutch open.
+        double launchRpm = cfg.redlineRpm * ((cfg.hasTurbo || cfg.numGears == 7) ? 0.66 : 0.50);
         for (int s = 0; s < 32000; ++s) {
             float l, r; frame(rctrl, l, r);
             if (!cfg.hasTurbo && sim.omega * 60.0 / TWO_PI >= launchRpm) break;
@@ -204,7 +204,7 @@ static bool validateOneEngine(EngineId id, bool highBoost = false) {
         double shiftPause = 0.0;
         double shiftCooldown = 0.0;
         int nextGear = 1;
-        double launchSlipSec = cfg.hasTurbo ? 0.24 : 0.45;
+        double launchSlipSec = (cfg.hasTurbo || cfg.numGears == 7) ? 0.24 : 0.45;
         for (int s = 0; s < 48000 * 16; ++s) { // up to 16 sec road pull
             double tSec = s / 48000.0;
             if (shiftCooldown > 0.0) shiftCooldown -= (1.0 / 48000.0);
@@ -278,16 +278,22 @@ static bool validateOneEngine(EngineId id, bool highBoost = false) {
     return pass&&!nanFound;
 }
 
-int main() {
+int main(int argc, char** argv) {
     bool ok=true;
-    ok &= validateOneEngine(EngineId::PorscheGT3_992, false);
-    ok &= validateOneEngine(EngineId::ToyotaSupra_2JZ, false);
-    ok &= validateOneEngine(EngineId::ToyotaSupra_2JZ, true);
-    ok &= validateOneEngine(EngineId::SuzukiHayabusa_G3, false);
-    ok &= validateOneEngine(EngineId::MarutiSwift_K12N, false);
-    ok &= validateOneEngine(EngineId::RoyalEnfield_650, false);
-    ok &= validateOneEngine(EngineId::HeroSplendor_100, false);
-    ok &= validateOneEngine(EngineId::DodgeHellcat_62V8, false);
-    ok &= validateOneEngine(EngineId::DodgeHellcat_62V8, true);
+    int only = (argc > 1) ? std::atoi(argv[1]) : -1;
+    auto run = [&](EngineId id, bool hb) {
+        if (only >= 0 && static_cast<int>(id) != only) return;
+        ok &= validateOneEngine(id, hb);
+    };
+    run(EngineId::PorscheGT3_992, false);
+    run(EngineId::ToyotaSupra_2JZ, false);
+    run(EngineId::ToyotaSupra_2JZ, true);
+    run(EngineId::SuzukiHayabusa_G3, false);
+    run(EngineId::MarutiSwift_K12N, false);
+    run(EngineId::RoyalEnfield_650, false);
+    run(EngineId::HeroSplendor_100, false);
+    run(EngineId::DodgeHellcat_62V8, false);
+    run(EngineId::DodgeHellcat_62V8, true);
+    run(EngineId::LamborghiniAventador_SVJ, false);
     return !ok;
 }

@@ -8,7 +8,7 @@ int main() {
     auto state=std::make_unique<GT3EngineSimulator>();
     auto& s=*state;
     int errors=0;
-    for(int i=0;i<7;++i) {
+    for(int i=0;i<8;++i) {
         SimControls c;
         c.engineId=EngineId(i);
         s.selectEngine(c.engineId,false);
