@@ -500,17 +500,16 @@ int main(int argc, char** argv) {
         if (app.activeSlider != UiSliderId::Throttle) {
             if (app.keyThrottle) {
                 app.throttleOwnedBySlider = false;
-                // Biomechanical foot / motorcycle twist-grip progression against return spring:
-                //   - Gentle tip-in off 0% (0.60x) for accurate partial-throttle blips & launches
-                //   - Brisk mid-stroke sweep (1.28x), soft bottom-out into floor/stop -> exact pedalTravelOpenSec!
+                // Crisp brisk foot-stomp / wrist-snap pedal stroke (no dead slow-start; real DBW/butterfly/plenum physics handles lag!):
+                //   - Immediate 1.15x tip-in off 0%, tapering smoothly to 0.85x into the floor stop (mean 1.00x = exact pedalTravelOpenSec)
                 double p = std::clamp(app.ctrl.throttle, 0.0, 1.0);
-                double speedFactor = 0.60 + 0.68 * std::sin(p * PI);
-                app.ctrl.throttle = std::min(1.0, p + (dt / std::max(cfgNow.pedalTravelOpenSec, 0.12)) * speedFactor);
+                double speedFactor = 1.15 - 0.30 * p;
+                app.ctrl.throttle = std::min(1.0, p + (dt / std::max(cfgNow.pedalTravelOpenSec, 0.04)) * speedFactor);
             } else if (!app.throttleOwnedBySlider) {
-                // Pre-loaded return-spring pedal snapback (faster off WOT, cushioned onto idle stop!)
+                // Crisp pre-loaded return-spring pedal snapback
                 double p = std::clamp(app.ctrl.throttle, 0.0, 1.0);
-                double closeFactor = 0.72 + 0.60 * p;
-                app.ctrl.throttle = std::max(0.0, p - (dt / std::max(cfgNow.pedalTravelCloseSec, 0.10)) * closeFactor);
+                double closeFactor = 1.00 + 0.35 * p;
+                app.ctrl.throttle = std::max(0.0, p - (dt / std::max(cfgNow.pedalTravelCloseSec, 0.04)) * closeFactor);
             }
         }
         if (app.activeSlider != UiSliderId::Brake) {

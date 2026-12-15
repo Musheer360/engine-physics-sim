@@ -105,8 +105,8 @@ struct EngineConfig {
     double throttleSlewOpen = 12.0;    // Max physical butterfly opening slew rate (1/s against return spring)
     double throttleSlewClose = 18.0;   // Max physical butterfly closing slew rate (1/s assisted by return spring)
     double throttleCurveExp = 1.25;    // Non-linear OEM pedal/cam progression exponent (p^exp)
-    double pedalTravelOpenSec = 0.36;  // Human foot pedal / twist-grip 0->100% stroke time on keyboard hold (s)
-    double pedalTravelCloseSec = 0.20; // Pedal/grip return-spring release time (s)
+    double pedalTravelOpenSec = 0.085;  // Brisk human foot pedal / twist-grip 0->100% stroke time on keyboard hold (s)
+    double pedalTravelCloseSec = 0.068; // Pedal/grip return-spring release time (s)
     double throttleDiam = 0.0520;      // m (per ITB if isITB, or central TB equiv)
     double intakeRunnerLen = 0.240;    // m
     double intakeRunnerDiam = 0.0560;  // m
@@ -330,8 +330,8 @@ inline EngineConfig makePorscheGT3_992() {
     e.throttleSlewOpen = 13.5;   // Crisp motorsport ITB slew (~74ms plate transit)
     e.throttleSlewClose = 18.5;
     e.throttleCurveExp = 1.18;   // Surgical sport progression
-    e.pedalTravelOpenSec = 0.30; // Quick sport floor-hinged Porsche pedal
-    e.pedalTravelCloseSec = 0.18;
+    e.pedalTravelOpenSec = 0.080; // Brisk motorsport floor-hinged Porsche pedal stomp
+    e.pedalTravelCloseSec = 0.065;
     e.portCdScale = 1.16; // Porsche Weissach CNC-machined high-flow motorsport 4V Ti ports
     e.throttleDiam = 0.0520;
     e.intakeRunnerLen = 0.224; // Tuned motorsport ITB funnels -> 470 Nm @ 6,100 & 510 PS @ 8,400 RPM!
@@ -456,8 +456,8 @@ inline EngineConfig makeToyotaSupra_2JZGTE() {
     e.throttleSlewOpen = 15.0;   // Direct 68mm cable butterfly + heavy return spring
     e.throttleSlewClose = 20.0;
     e.throttleCurveExp = 1.32;   // Classic progressive Toyota spiral throttle cam wheel
-    e.pedalTravelOpenSec = 0.35; // Long-travel GT cable pedal
-    e.pedalTravelCloseSec = 0.20;
+    e.pedalTravelOpenSec = 0.090; // Brisk GT mechanical-cable pedal stomp
+    e.pedalTravelCloseSec = 0.070;
     e.portCdScale = 0.94; // Production cast Yamaha/Toyota 2JZ-GTE 24V head
     e.throttleDiam = 0.0278; // Exact 68mm single central TB shared across 6 cylinders (sqrt(6)*27.8 = 68.1mm!)
     e.intakeRunnerLen = 0.235;
@@ -591,8 +591,8 @@ inline EngineConfig makeSuzukiHayabusa_Gen3() {
     e.throttleSlewOpen = 14.5;   // Lightweight 43mm hyperbike ITB blades
     e.throttleSlewClose = 19.0;
     e.throttleCurveExp = 1.22;   // Smooth initial roll-on, fierce upper twist
-    e.pedalTravelOpenSec = 0.24; // Short-throw ~60 deg sportbike twist grip
-    e.pedalTravelCloseSec = 0.16;
+    e.pedalTravelOpenSec = 0.068; // Snappy 60 deg short-throw sportbike wrist twist
+    e.pedalTravelCloseSec = 0.055;
     e.throttleDiam = 0.0430; // exact 43mm Ride-by-Wire tapered ITBs
     e.intakeRunnerLen = 0.232; // Tuned Gen 3 funnels -> 150 Nm @ 7k, 190 PS @ 9.7k, 188 PS @ 10.5k!
     e.intakeRunnerDiam = 0.0418;
@@ -730,8 +730,8 @@ inline EngineConfig makeMarutiSwift_K12N() {
     e.throttleSlewOpen = 7.2;    // Deliberate smooth OEM ramp (~140ms transit, zero jerkiness in traffic!)
     e.throttleSlewClose = 12.5;
     e.throttleCurveExp = 1.28;   // Smooth progressive city map without starving 30% cruise to 1.9% area!
-    e.pedalTravelOpenSec = 0.42; // Gentle commuter accelerator pedal travel
-    e.pedalTravelCloseSec = 0.24;
+    e.pedalTravelOpenSec = 0.115; // Brisk commuter pedal stroke (DBW + 7.2/s plate still gives authentic K12N smoothness!)
+    e.pedalTravelCloseSec = 0.085;
     e.throttleDiam = 0.0240; // Exact 48mm central TB across 4 cyls (2*24mm = 48mm)
     e.intakeRunnerLen = 0.246; // composite resin runners tuned for 4,400 RPM urban torque!
     e.intakeRunnerDiam = 0.0295;
@@ -864,8 +864,8 @@ inline EngineConfig makeRoyalEnfield_650() {
     e.throttleSlewOpen = 11.5;   // Classic cruiser twin-butterfly pull against dual return springs
     e.throttleSlewClose = 16.0;
     e.throttleCurveExp = 1.28;
-    e.pedalTravelOpenSec = 0.34; // ~80 deg classic roadster wrist twist
-    e.pedalTravelCloseSec = 0.20;
+    e.pedalTravelOpenSec = 0.085; // Brisk ~80 deg roadster wrist twist
+    e.pedalTravelCloseSec = 0.068;
     e.throttleDiam = 0.0340; // Exact 34.0 mm Mikuni/Bosch TBs
     e.intakeRunnerLen = 0.172;
     e.intakeRunnerDiam = 0.0335;
@@ -1002,8 +1002,8 @@ inline EngineConfig makeHeroSplendor_100() {
     e.throttleSlewOpen = 10.0;   // Gentle commuter grip & return spring
     e.throttleSlewClose = 15.0;
     e.throttleCurveExp = 1.38;   // Easy city-mileage low-twist modulation
-    e.pedalTravelOpenSec = 0.38; // Long ~88 deg commuter twist grip
-    e.pedalTravelCloseSec = 0.22;
+    e.pedalTravelOpenSec = 0.095; // Brisk ~88 deg commuter twist grip
+    e.pedalTravelCloseSec = 0.075;
     e.throttleDiam = 0.0185;
     e.intakeRunnerLen = 0.180;
     e.intakeRunnerDiam = 0.0210;
@@ -1143,8 +1143,8 @@ inline EngineConfig makeDodgeHellcat_62V8() {
     e.throttleSlewOpen = 8.5;    // Massive 92mm blade inertia + heavy return springs + driveline shock ramp (~118ms)
     e.throttleSlewClose = 14.5;
     e.throttleCurveExp = 1.40;   // Progressive muscle-car map (tame 0-35% tip-in, ferocious upper half!)
-    e.pedalTravelOpenSec = 0.38; // Heavy long-travel American muscle pedal
-    e.pedalTravelCloseSec = 0.22;
+    e.pedalTravelOpenSec = 0.105; // Brisk muscle-car pedal stomp (92mm DBW + 8.5/s blade still gives authentic Hellcat weight!)
+    e.pedalTravelCloseSec = 0.080;
     e.throttleDiam = 0.0325;     // Exact 92mm central TB shared across 8 cyls (sqrt(8)*32.5 = 91.9mm!)
     e.intakeRunnerLen = 0.195;   // Short cast supercharger manifold runners beneath intercooler bricks
     e.intakeRunnerDiam = 0.0550;
