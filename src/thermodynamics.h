@@ -311,8 +311,10 @@ inline double compressibleOrificeFlow(
         // Smooth transition below 0.1% pressure delta
         double dr = 1.0 - pr;
         if (dr < 1e-3) {
-            // Linearized incompressible limit: psi ~ sqrt(2*(1-pr)) blended smoothly
-            psi = std::sqrt(2.0 * dr * dr / (dr + 2e-4));
+            // Smooth the singular slope at zero flow. The old fixed
+            // denominator offset gave an 8.7% jump at dr=0.001.
+            double blend = 1.0-dr*1000;
+            psi = dr*std::sqrt((2.-3.*dr/g)/(dr+2e-4*blend*blend));
         } else {
             // Exact algebraic factorization: z = pr^(1/g) -> pr^(2/g) = z*z, pr^((g+1)/g) = pr*z (1 fast pow instead of 2!)
             double z = fastPowPos(pr, 1.0 / g);

@@ -1,0 +1,82 @@
+F1 mic 0 valve change -12.33 dB
+F1 mic 1 valve change -8.45 dB
+F1 mic 2 valve change -6.76 dB
+F1 mic 3 valve change -11.48 dB
+F7 mic 0 valve change -12.13 dB
+F7_wot_high_m0 3-lobe order -59.8 dB rel total
+F7_highboost_wot_m0 3-lobe order -17.4 dB rel total
+F7 mic 1 valve change -8.32 dB
+F7_wot_cockpit_m1 3-lobe order -55.7 dB rel total
+F7_highboost_wot_m1 3-lobe order -10.4 dB rel total
+F7 mic 2 valve change -5.17 dB
+F7_wot_bay_m2 3-lobe order -54.6 dB rel total
+F7_highboost_wot_m2 3-lobe order -4.4 dB rel total
+F7 mic 3 valve change -10.81 dB
+F7_wot_high_m3 3-lobe order -57.8 dB rel total
+F7_highboost_wot_m3 3-lobe order -12.6 dB rel total
+F2_neutral_boost_lift_m0 pulses=11 early=24.4 late=26.3 Hz valley=5.9dB
+F2_neutral_boost_lift_m1 pulses=11 early=24.4 late=26.3 Hz valley=5.3dB
+F2_neutral_boost_lift_m2 pulses=11 early=24.4 late=26.3 Hz valley=7.9dB
+F2_neutral_boost_lift_m3 pulses=11 early=24.4 late=26.3 Hz valley=5.5dB
+F2_rev_lift_m0 relief peaks=1 max=0.231 kg/s
+F2_rev_lift_m1 relief peaks=1 max=0.231 kg/s
+F2_rev_lift_m2 relief peaks=1 max=0.231 kg/s
+F2_rev_lift_m3 relief peaks=1 max=0.231 kg/s
+F2_shift_lift_m0 relief peaks=1 max=0.441 kg/s
+F2_shift_lift_m1 relief peaks=1 max=0.441 kg/s
+F2_shift_lift_m2 relief peaks=1 max=0.441 kg/s
+F2_shift_lift_m3 relief peaks=1 max=0.441 kg/s
+F7_highboost_lift_m0 bypass=0.997 flow=0.351kg/s shaft=11429->8818rpm
+F7_highboost_lift_m1 bypass=0.997 flow=0.351kg/s shaft=11429->8818rpm
+F7_highboost_lift_m2 bypass=0.997 flow=0.351kg/s shaft=11429->8818rpm
+F7_highboost_lift_m3 bypass=0.997 flow=0.351kg/s shaft=11429->8818rpm
+F7_neutral_boost_lift_m0 bypass=0.998 flow=0.330kg/s shaft=17216->13548rpm
+F7_neutral_boost_lift_m1 bypass=0.998 flow=0.330kg/s shaft=17216->13548rpm
+F7_neutral_boost_lift_m2 bypass=0.998 flow=0.330kg/s shaft=17216->13548rpm
+F7_neutral_boost_lift_m3 bypass=0.998 flow=0.330kg/s shaft=17216->13548rpm
+F7_rev_lift_m0 bypass=0.998 flow=0.299kg/s shaft=14741->11731rpm
+F7_rev_lift_m1 bypass=0.998 flow=0.299kg/s shaft=14741->11731rpm
+F7_rev_lift_m2 bypass=0.998 flow=0.299kg/s shaft=14741->11731rpm
+F7_rev_lift_m3 bypass=0.998 flow=0.299kg/s shaft=14741->11731rpm
+F7_shift_lift_m0 bypass=0.997 flow=0.314kg/s shaft=9620->7667rpm
+F7_shift_lift_m1 bypass=0.997 flow=0.314kg/s shaft=9620->7667rpm
+F7_shift_lift_m2 bypass=0.997 flow=0.314kg/s shaft=9620->7667rpm
+F7_shift_lift_m3 bypass=0.997 flow=0.314kg/s shaft=9620->7667rpm
+cases 256 clicks 13 spurs []
+max_step 0.1708776 F1_rev_lift_m3
+dc 0.0011364 F2_rev_lift_m3
+peak 0.8942428 F2_highboost_lift_m3
+ultra_db -55.2277222 F6_cruise_m2
+sfm 0.573021 F4_idle_m3
+hiss_db -48.575469 F7_valve_closed_m2
+line12k 0.0 F1_coldstart_m0
+min_gain 0.438232 F1_wot_mid_m0
+max_gain 2.15655 F7_idle_m2
+correlation 0.696435 F7_valve_closed_m0
+min_limiter 0.384342 F1_rev_lift_m0
+failed checks 70
+F1_coldstart_m1 flatness
+F1_coldstart_m2 flatness
+F1_idle_m0 flatness
+F1_idle_m1 flatness
+F1_idle_m2 flatness
+F1_idle_m3 flatness
+F1_rev_lift_m0 step
+F1_rev_lift_m3 step
+F2_coldstart_m2 flatness
+F2_highboost_lift_m0 too few reversals
+F2_highboost_lift_m1 too few reversals
+F2_highboost_lift_m2 flatness
+F2_highboost_lift_m2 too few reversals
+F2_highboost_lift_m3 too few reversals
+F2_idle_m1 flatness
+F2_idle_m2 flatness
+F2_idle_m3 flatness
+F2_neutral_boost_lift_m0 dc
+F2_neutral_boost_lift_m0 flutter 24.390243902439025 26.31578947368421 5.898457200880407
+F2_neutral_boost_lift_m1 dc
+F2_neutral_boost_lift_m1 flutter 24.390243902439025 26.31578947368421 5.324272645224404
+F2_neutral_boost_lift_m2 flutter 24.390243902439025 26.31578947368421 7.949014993516641
+F2_neutral_boost_lift_m3 dc
+F2_neutral_boost_lift_m3 flutter 24.390243902439025 26.31578947368421 5.484528289903006
+F2_rev_lift_m0 dc

@@ -31,11 +31,11 @@ static void fftRadix2(std::vector<std::complex<double>>& a) {
     }
 }
 
-static void validateOneEngine(EngineId id, bool highBoost = false) {
+static bool validateOneEngine(EngineId id, bool highBoost = false) {
     GT3EngineSimulator sim(id);
     const auto& cfg = sim.cfg;
     printf("===========================================================================\n");
-    printf("  ENGINE: %s %s\n", cfg.fullName, highBoost ? "[STAGE-2 HIGH BOOST]" : "[STOCK FACTORY SPEC]");
+    printf("  ENGINE: %s %s\n", cfg.fullName, highBoost ? (cfg.hasTurbo ? "[STAGE-2]" : "[REDEYE]") : "[STOCK SPEC]");
     printf("  Disp: %.1f cc | Bore x Stroke: %.1f x %.1f mm | CR: %.1f:1 | Firing: %s\n",
            cfg.displacementTotal * 1e6, cfg.bore * 1000.0, cfg.stroke * 1000.0,
            cfg.compressionRatio, cfg.firingOrderStr);
@@ -49,29 +49,43 @@ static void validateOneEngine(EngineId id, bool highBoost = false) {
     ctrl.highBoostMode = highBoost;
     ctrl.exhMode = ExhaustValveMode::AutoDME;
 
+    bool pass = true;
     // 1. Idle test (2.5 sec)
     auto t0 = std::chrono::steady_clock::now();
     bool nanFound = false;
-    double idleRms = 0.0;
+    auto frame = [&](const SimControls& controls,float& l,float& r) {
+        sim.stepAudioFrame48k(controls,l,r);
+        if (!std::isfinite(l+r+sim.omega+sim.vehicleSpeed+sim.brakeTorqueSmooth+sim.peakPSmoothBar+
+            sim.chargePipeP+sim.turboBoostPa+sim.health.oilC+sim.health.headC+sim.health.clutchC+
+            sim.avgExhTempK+sim.veSmooth+sim.afrSmooth)) nanFound=true;
+        for(int i=0;i<cfg.numCylinders;++i)
+            if (!std::isfinite(sim.cyl[i].P+sim.cyl[i].T+sim.cyl[i].m)) nanFound=true;
+    };
+    double idleRms = 0.0, idleMean=0, idleLo=1e6,idleHi=0;
     for (int s = 0; s < 48000 * 2 + 24000; ++s) {
         float l, r;
-        sim.stepAudioFrame48k(ctrl, l, r);
-        if (!std::isfinite(l) || !std::isfinite(r) || !std::isfinite(sim.omega)) nanFound = true;
-        if (s >= 48000 * 2) idleRms += 0.5 * (l * l + r * r);
+        frame(ctrl, l, r);
+        if (s >= 48000 * 2) {
+            idleRms += 0.5 * (l * l + r * r);
+            idleMean+=sim.omega*60/TWO_PI/24000;
+            idleLo=std::min(idleLo,sim.rpmIdleSmooth);
+            idleHi=std::max(idleHi,sim.rpmIdleSmooth);
+        }
     }
     double idleElapsed = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
     idleRms = std::sqrt(idleRms / 24000.0);
-    printf("  [IDLE] RPM: %6.1f (Target: %.0f) | Vac: %5.1f kPa | AudioRMS: %.3f | CPU: %.1f%% of 1 core | NaN: %s\n",
-           sim.omega * 60.0 / TWO_PI, cfg.idleRpm,
-           sim.pipes.intakeRunners[0].p[1] * 1e-3, idleRms,
+    printf("  [IDLE] Mean: %6.1f rpm (target %.0f, filtered span %.1f) | MAP: %5.1f kPa | AudioRMS: %.3f | CPU: %.1f%% of 1 core | NaN: %s\n",
+           idleMean, cfg.idleRpm, idleHi-idleLo, sim.manifoldPressSmoothKpa, idleRms,
            100.0 * idleElapsed / 2.5, nanFound ? "FAIL" : "NONE");
 
+    pass &= std::abs(idleMean-cfg.idleRpm)<0.12*cfg.idleRpm && idleHi-idleLo<cfg.idleRpm*0.20 && idleRms>1e-5;
     // 2. WOT Steady-State Dyno Curve vs Factory Spec
     ctrl.simMode = SimMode::DynoHold;
     ctrl.throttle = 1.0;
     ctrl.exhMode = ExhaustValveMode::ForceOpen;
 
-    printf("  [DYNO] %-6s | %-15s (%-6s) | %-7s (%-6s) | %-6s | %-6s | %-6s | %-5s\n",
+    if (highBoost) printf("  [DYNO] rpm | Nm | PS | VE | boost | Pmax | EGT | AFR | measured rpm\n");
+    else printf("  [DYNO] %-6s | %-15s (%-6s) | %-7s (%-6s) | %-6s | %-6s | %-6s | %-5s\n",
            "RPM", "Sim Nm", "Ref Nm", "Sim PS", "Ref PS", "VE%", "Boost", "Pmax", "ExhC");
     printf("         -------+--------------------------+-----------------+--------+--------+--------+------\n");
 
@@ -81,21 +95,26 @@ static void validateOneEngine(EngineId id, bool highBoost = false) {
     double errSqSum = 0.0;
     int errCnt = 0;
 
-    for (const auto& ref : cfg.factoryDynoRef) {
-        if (ref.rpm < 2000.0) continue;
+    double peakT=0, peakPS=0, tRpm=0, pRpm=0, psSq=0, vmax=0, legacySq=0;
+    double lastRpm=0,lastPower=0;
+    int legacyN=0;
+    auto points = cfg.factoryDynoRef;
+    if (highBoost) points.push_back({sim.effectiveRedlineRpm(ctrl),0,0});
+    for (const auto& ref : points) {
         ctrl.dynoHoldRpm = ref.rpm;
         sim.omega = ref.rpm * TWO_PI / 60.0;
-        sim.dynoPidInt = ref.torqueNm;
+        sim.dynoPidInt = std::max(0.,sim.brakeTorqueSmooth);
         if (cfg.hasTurbo) sim.turboRpm = std::clamp(22000.0 + (ref.rpm - 1500.0) * 28.0, 22000.0, 128000.0);
 
-        double sumT = 0.0, sumW = 0.0;
+        double sumT = 0.0, sumW = 0.0, sumRPM=0;
         int cnt = 0;
-        for (int s = 0; s < 36000; ++s) {
+        for (int s = 0; s < 60000; ++s) {
             float l, r;
-            sim.stepAudioFrame48k(ctrl, l, r);
-            if (s >= 24000) {
+            frame(ctrl, l, r);
+            if (s >= 42000) {
                 sumT += sim.brakeTorqueSmooth;
                 sumW += sim.powerSmoothW;
+                sumRPM += sim.omega*60/TWO_PI;
                 cnt++;
                 if (std::abs(ref.rpm - fftTestRpm) < 1.0 && fftSamples.size() < 8192) {
                     fftSamples.push_back(l);
@@ -105,71 +124,119 @@ static void validateOneEngine(EngineId id, bool highBoost = false) {
         double simNm = sumT / cnt;
         double simPS = (sumW / cnt) / 735.49875;
         double pctErr = 100.0 * (simNm - ref.torqueNm) / std::max(ref.torqueNm, 1.0);
-        errSqSum += pctErr * pctErr;
-        errCnt++;
-        printf("         %6.0f | %7.1f  (%6.1f) %+5.1f%% | %6.1f  (%6.1f) | %5.1f%% | %+5.2fb | %5.1fb | %4.0fC\n",
+        double actual = sumRPM/cnt;
+        if (simNm>peakT) { peakT=simNm; tRpm=actual; }
+        if (simPS>peakPS) { peakPS=simPS; pRpm=actual; }
+        if (!highBoost) {
+            errSqSum += pctErr * pctErr;
+            double pErr=100*(simPS/ref.powerPS-1);
+            psSq += pErr*pErr;
+            ++errCnt;
+            if (ref.rpm>=2000 && !(cfg.hasTurbo && ref.rpm==6800)) { legacySq+=pctErr*pctErr; ++legacyN; }
+        }
+        // Interpolate measured crank power at 10 rpm intervals and
+        // compare the wheel power with flat-road load in every gear.
+        for (double r=lastRpm; r>0 && actual>lastRpm && r<=std::min(actual,sim.effectiveRedlineRpm(ctrl)); r+=10) {
+            double available=std::lerp(lastPower,simPS,(r-lastRpm)/(actual-lastRpm));
+            for (int g=1;g<=cfg.numGears;g++) {
+                double v=r*TWO_PI/60*cfg.rearTireRadius/(cfg.gearRatios[g]*cfg.finalDriveStd);
+                double roadW=v*(cfg.rollingResist*cfg.vehicleMassKg*sim.env.gravity+0.5*sim.env.airDensityKgM3()*cfg.aeroCdA*v*v);
+                if (roadW <= available*735.49875*cfg.drivetrainEff) vmax=std::max(vmax,v*3.6);
+            }
+        }
+        lastRpm=actual; lastPower=simPS;
+        if (highBoost) printf("         %6.0f | %7.1f Nm | %6.1f PS | %5.1f%% | %+5.2fb | %5.1fb | %4.0fC | AFR %.2f | actual %.0f rpm\n",
+               ref.rpm, simNm, simPS, sim.veSmooth, sim.turboBoostPa*1e-5, sim.peakPSmoothBar, sim.avgExhTempK-273.15,sim.afrSmooth,actual);
+        else printf("         %6.0f | %7.1f  (%6.1f) %5.1f%% | %6.1f  (%6.1f) | %5.1f%% | %+5.2fb | %5.1fb | %4.0fC | AFR %.2f | actual %.0f rpm\n",
                ref.rpm, simNm, ref.torqueNm, pctErr, simPS, ref.powerPS,
-               sim.veSmooth, sim.turboBoostPa * 1e-5, sim.peakPSmoothBar, sim.avgExhTempK - 273.15);
+               sim.veSmooth, sim.turboBoostPa * 1e-5, sim.peakPSmoothBar, sim.avgExhTempK - 273.15,sim.afrSmooth,actual);
+        pass &= std::abs(actual-ref.rpm)<0.06*ref.rpm && simNm>0 && !sim.health.locked();
     }
-    printf("  [CURVE MATCH] Full-Range Torque/Power RMS Error vs Factory Curve: %.1f%%\n",
-           std::sqrt(errSqSum / std::max(errCnt, 1)));
+    if (cfg.speedGovernorKmh>0) vmax=std::min(vmax,cfg.speedGovernorKmh);
+    printf("  [PEAK] %.1f Nm at %.0f rpm, %.1f PS at %.0f rpm | power-balance Vmax estimate %.1f km/h\n",peakT,tRpm,peakPS,pRpm,vmax);
+    if (!highBoost) {
+        double tRms=std::sqrt(errSqSum/errCnt), pRms=std::sqrt(psSq/errCnt);
+        printf("  [CURVE MATCH] vs stock reference points: torque %.2f%%, power %.2f%% RMS | 2k+ subset %.2f%%\n",tRms,pRms,std::sqrt(legacySq/legacyN));
+        pass &= tRms<12 && pRms<14;
+    } else printf("  [CURVE MATCH] No independent tuned curve.\n");
 
     // 2b. Neutral Redline-Drop Survival & Settling Check
-    if (!highBoost) {
+    {
         sim.reset(true);
         SimControls dctrl{}; dctrl.engineId = id; dctrl.simMode = SimMode::FreeRev;
-        dctrl.ignitionOn = true; dctrl.exhMode = ExhaustValveMode::ForceOpen; dctrl.throttle = 1.0;
-        for (int s = 0; s < 48000 * 3 / 2; ++s) { float l, r; sim.stepAudioFrame48k(dctrl, l, r); }
-        double pkDrop = sim.omega * 60.0 / TWO_PI;
+        dctrl.highBoostMode=highBoost; dctrl.ignitionOn = true; dctrl.exhMode = ExhaustValveMode::ForceOpen; dctrl.throttle = 1.0;
+        double pkDrop=0;
+        for (int s=0;s<48000*3/2;++s) {
+            float l,r;
+            frame(dctrl,l,r);
+            pkDrop=std::max(pkDrop,sim.omega*60/TWO_PI);
+        }
+        double liftRpm=sim.omega*60/TWO_PI;
         dctrl.throttle = 0.0;
         double mnDrop = 1e9;
-        for (int s = 0; s < 48000 * 4; ++s) {
-            float l, r; sim.stepAudioFrame48k(dctrl, l, r);
+        for (int s = 0; s < 48000 * 6; ++s) {
+            float l, r; frame(dctrl, l, r);
             mnDrop = std::min(mnDrop, sim.omega * 60.0 / TWO_PI);
         }
-        printf("  [REDLINE DROP] Peak %.0f -> Min %.0f -> Settled %.0f RPM (Target %.0f) | %s\n",
-               pkDrop, mnDrop, sim.omega * 60.0 / TWO_PI, cfg.idleRpm,
-               (sim.omega * 60.0 / TWO_PI > cfg.idleRpm * 0.78 && sim.omega * 60.0 / TWO_PI < cfg.idleRpm * 1.25) ? "PASS" : "CHECK");
+        bool recovered=mnDrop>120 && std::abs(sim.omega*60/TWO_PI-cfg.idleRpm)<cfg.idleRpm*0.25 &&
+            pkDrop>0.95*sim.effectiveRedlineRpm(dctrl) && !sim.health.locked() && !sim.dfcoActive;
+        pass &= recovered;
+        printf("  [REDLINE DROP] Peak %.0f -> Lift %.0f -> Min %.0f -> Settled %.0f RPM (Target %.0f) | %s\n",
+               pkDrop, liftRpm, mnDrop, sim.omega * 60.0 / TWO_PI, cfg.idleRpm,
+               recovered ? "PASS" : "FAIL");
 
         // 2c. Real-World 1:1 On-Road Clutch Launch + Manual Gear-Shift 0-100 km/h Benchmark!
         sim.reset(true);
         SimControls rctrl{}; rctrl.engineId = id; rctrl.simMode = SimMode::RoadManual;
-        rctrl.ignitionOn = true; rctrl.exhMode = ExhaustValveMode::ForceOpen;
+        rctrl.highBoostMode=highBoost; rctrl.ignitionOn = true; rctrl.exhMode = ExhaustValveMode::ForceOpen;
         rctrl.gear = 1; rctrl.clutch = 1.0; rctrl.throttle = 0.75;
-        // Build launch RPM (~55% of redline) while holding clutch!
-        double launchRpm = cfg.redlineRpm * 0.50;
-        for (int s = 0; s < 24000; ++s) {
-            float l, r; sim.stepAudioFrame48k(rctrl, l, r);
-            if (sim.omega * 60.0 / TWO_PI >= launchRpm) break;
+        // Build launch RPM (50% of nominal redline, 66% for turbo cars to pre-spool) with the clutch open.
+        double launchRpm = cfg.redlineRpm * (cfg.hasTurbo ? 0.66 : 0.50);
+        for (int s = 0; s < 32000; ++s) {
+            float l, r; frame(rctrl, l, r);
+            if (!cfg.hasTurbo && sim.omega * 60.0 / TWO_PI >= launchRpm) break;
+            if (cfg.hasTurbo && sim.omega * 60.0 / TWO_PI >= launchRpm) rctrl.throttle = 0.55;
+            else rctrl.throttle = 0.90;
         }
         rctrl.throttle = 1.0;
         double t0to100 = -1.0;
         double maxSpeedKmh = 0.0;
         double shiftPause = 0.0;
+        double shiftCooldown = 0.0;
         int nextGear = 1;
+        double launchSlipSec = cfg.hasTurbo ? 0.24 : 0.45;
         for (int s = 0; s < 48000 * 16; ++s) { // up to 16 sec road pull
             double tSec = s / 48000.0;
-            // Smooth 0.45s clutch launch slip
+            if (shiftCooldown > 0.0) shiftCooldown -= (1.0 / 48000.0);
+            // Smooth progressive clutch launch slip
             if (shiftPause > 0.0) {
                 rctrl.clutch = 1.0;
                 rctrl.throttle = 0.0;
                 shiftPause -= (1.0 / 48000.0);
-                if (shiftPause <= 0.0) { rctrl.gear = nextGear; rctrl.clutch = 0.0; rctrl.throttle = 1.0; }
+                if (shiftPause <= 0.0) {
+                    rctrl.gear = nextGear;
+                    rctrl.clutch = 0.0;
+                    rctrl.throttle = 1.0;
+                    shiftCooldown = 0.45;
+                }
             } else {
-                rctrl.clutch = std::max(0.0, 1.0 - tSec / 0.45);
+                rctrl.clutch = std::max(0.0, 1.0 - tSec / launchSlipSec);
                 rctrl.throttle = 1.0;
                 double curRpm = sim.omega * 60.0 / TWO_PI;
-                if (curRpm >= cfg.redlineRpm * 0.975 && rctrl.gear < cfg.numGears) {
+                double shiftFrac = cfg.hasTurbo ? 0.955 : 0.992;
+                if (shiftCooldown <= 0.0 && sim.clutchActual < 0.10 &&
+                    curRpm >= sim.effectiveRedlineRpm(rctrl) * shiftFrac && rctrl.gear < cfg.numGears) {
                     nextGear = rctrl.gear + 1;
-                    shiftPause = 0.18; // realistic 180ms manual clutch shift!
+                    shiftPause = cfg.hasTurbo ? 0.12 : 0.18; // realistic brisk manual clutch shift!
                 }
             }
-            float l, r; sim.stepAudioFrame48k(rctrl, l, r);
+            float l, r; frame(rctrl, l, r);
             double kmh = sim.vehicleSpeed * 3.6;
             maxSpeedKmh = std::max(maxSpeedKmh, kmh);
             double targetKmh = (cfg.displacementTotal < 0.0002) ? 60.0 : 100.0;
             if (t0to100 < 0.0 && kmh >= targetKmh) { t0to100 = tSec; break; }
         }
+        pass &= t0to100>0 && !sim.health.locked() && !sim.health.failedGear;
         if (cfg.displacementTotal < 0.0002)
             printf("  [ROAD 0-60 ] Simulated Clutch-Launch 0-60 km/h: %.2f s (peak %.1f km/h, gear %d)\n", t0to100, maxSpeedKmh, rctrl.gear);
         else
@@ -207,18 +274,20 @@ static void validateOneEngine(EngineId id, bool highBoost = false) {
     for (size_t i = 0; i < std::min<size_t>(4, peaks.size()); ++i) {
         printf("%.0fHz(%.2fx,%.0fdB)  ", peaks[i].hz, peaks[i].hz / (fftTestRpm / 60.0), peaks[i].db);
     }
-    printf("\n\n");
+    printf("\n  [RESULT] %s | NaN/Inf: %s\n\n",pass&&!nanFound?"PASS":"FAIL",nanFound?"YES":"NONE");
+    return pass&&!nanFound;
 }
 
 int main() {
-    validateOneEngine(EngineId::PorscheGT3_992, false);
-    validateOneEngine(EngineId::ToyotaSupra_2JZ, false);
-    validateOneEngine(EngineId::ToyotaSupra_2JZ, true);
-    validateOneEngine(EngineId::SuzukiHayabusa_G3, false);
-    validateOneEngine(EngineId::MarutiSwift_K12N, false);
-    validateOneEngine(EngineId::RoyalEnfield_650, false);
-    validateOneEngine(EngineId::HeroSplendor_100, false);
-    validateOneEngine(EngineId::DodgeHellcat_62V8, false);
-    validateOneEngine(EngineId::DodgeHellcat_62V8, true);
-    return 0;
+    bool ok=true;
+    ok &= validateOneEngine(EngineId::PorscheGT3_992, false);
+    ok &= validateOneEngine(EngineId::ToyotaSupra_2JZ, false);
+    ok &= validateOneEngine(EngineId::ToyotaSupra_2JZ, true);
+    ok &= validateOneEngine(EngineId::SuzukiHayabusa_G3, false);
+    ok &= validateOneEngine(EngineId::MarutiSwift_K12N, false);
+    ok &= validateOneEngine(EngineId::RoyalEnfield_650, false);
+    ok &= validateOneEngine(EngineId::HeroSplendor_100, false);
+    ok &= validateOneEngine(EngineId::DodgeHellcat_62V8, false);
+    ok &= validateOneEngine(EngineId::DodgeHellcat_62V8, true);
+    return !ok;
 }

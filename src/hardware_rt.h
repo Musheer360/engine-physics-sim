@@ -91,33 +91,38 @@ inline bool pinCurrentThreadToPCore(const CpuTopologyInfo& topo, int pCoreIdx, b
 template <size_t CAPACITY>
 class AudioScopeRing {
     static_assert((CAPACITY & (CAPACITY - 1)) == 0, "CAPACITY must be a power of 2");
-    float bufL[CAPACITY]{};
-    float bufR[CAPACITY]{};
+    // A paused reader can be lapped. Publish one atomic mono value per
+    // slot so even a concurrent overwrite is a valid C++ read.
+    static_assert(std::atomic<float>::is_always_lock_free);
+    std::atomic<float> mono[CAPACITY]{};
     std::atomic<uint64_t> writePos{0};
 
 public:
     inline void push(float l, float r) noexcept {
         uint64_t wp = writePos.load(std::memory_order_relaxed);
         size_t idx = static_cast<size_t>(wp & (CAPACITY - 1));
-        bufL[idx] = l;
-        bufR[idx] = r;
+        mono[idx].store(0.5f*(l+r),std::memory_order_relaxed);
         writePos.store(wp + 1, std::memory_order_release);
     }
 
     // Copy latest `count` mono samples for UI Oscilloscope & FFT
     void copyLatestMono(float* dst, size_t count) const noexcept {
         uint64_t wp = writePos.load(std::memory_order_acquire);
-        uint64_t start = (wp >= count) ? (wp - count) : 0;
+        size_t available = std::min<size_t>(wp,std::min(count,CAPACITY));
+        std::fill_n(dst,count-available,0.f);
+        dst+=count-available;
+        count=available;
+        uint64_t start=wp-count;
         for (size_t i = 0; i < count; ++i) {
             size_t idx = static_cast<size_t>((start + i) & (CAPACITY - 1));
-            dst[i] = 0.5f * (bufL[idx] + bufR[idx]);
+            dst[i] = mono[idx].load(std::memory_order_relaxed);
         }
     }
 };
 
 // Fast in-place Radix-2 FFT for real-time 2048-pt Acoustic Spectrum Display (on Render Thread)
 inline void computeMagnitudeSpectrumDB(const float* samples, float* outDb, int N) noexcept {
-    // Max supported N = 2048
+    if (N<2 || N>2048 || (N&(N-1))) return;
     alignas(32) float re[2048];
     alignas(32) float im[2048];
 

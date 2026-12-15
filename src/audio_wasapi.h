@@ -166,7 +166,7 @@ public:
     std::atomic<uint32_t> pendingEdges{0};
 
     // Live Recording Ring (overflow-guarded SPSC Audio -> UI disk writer)
-    std::atomic<bool> recording{false};
+    std::atomic<bool> recording{false}, recInFlight{false};
     std::atomic<uint64_t> recordedFrames{0};
     std::atomic<uint64_t> recDroppedFrames{0};
     std::atomic<bool> audioReady{false};
@@ -193,7 +193,7 @@ public:
         if (c.stopAutoDrive)     bits |= EDGE_AUTO_STOP;
         if (c.triggerShiftGrind) bits |= EDGE_SHIFT_GRIND;
         if (c.triggerShiftClick) bits |= EDGE_SHIFT_CLICK;
-        if (bits) pendingEdges.fetch_or(bits, std::memory_order_release);
+
 
         SimControls clean = c;
         clean.triggerDynoSweep = false;
@@ -205,6 +205,8 @@ public:
         ctrlSlots[uiCtrlIdx] = clean;
         int prev = sharedCtrlIdx.exchange(uiCtrlIdx | 0x4, std::memory_order_acq_rel);
         uiCtrlIdx = prev & 0x3;
+        // Publish the mode and target gear before their one-shot requests.
+        if (bits) pendingEdges.fetch_or(bits, std::memory_order_release);
     }
 
     void requestReset(bool startRunning) noexcept {
@@ -234,6 +236,13 @@ public:
         if (workerThread.joinable()) workerThread.join();
     }
 
+    // The UI may close the WAV between any two frames. Only it waits.
+    // Rechecking after publication prevents a late write past the RIFF size.
+    void stopRecording() noexcept {
+        recording.store(false);
+        while (recInFlight.load()) std::this_thread::yield();
+    }
+
     // Drain any recorded audio frames to an open binary WAV file stream (called on UI thread)
     void drainRecordingToStream(std::ofstream& out) {
         uint64_t rp = recReadPos.load(std::memory_order_relaxed);
@@ -249,8 +258,30 @@ public:
         recReadPos.store(rp, std::memory_order_release);
     }
 
+    // Native-rate transition state belongs to the host. Simulator reset
+    // clears its entire lookahead and FIR history immediately.
+    float lastL{}, lastR{}, tailL{}, tailR{};
+    int fadeFrames{};
+    inline void renderNative(SimControls& ctrl, float& left, float& right) noexcept {
+        sim.stepAudioFrame48k(ctrl,left,right);
+        if (fadeFrames) {
+            float elapsed=float(384-fadeFrames--);
+            float u=std::min(1.f,elapsed/72.f);
+            float v=elapsed/384.f;
+            float tail=1.f-u*u*(3.f-2.f*u);
+            float attack=v*v*(3.f-2.f*v);
+            left=tailL*tail+left*attack;
+            right=tailR*tail+right*attack;
+        }
+        lastL=left;
+        lastR=right;
+        scopeRing.push(left,right);
+        clearOneShots(ctrl);
+    }
+
     // Wait-free RT control mailbox pull (engine switch applied BEFORE reset edges so switch+stopped-reset works!)
     void pullControlsFromMailbox(SimControls& ctrl) noexcept {
+        uint32_t edges = pendingEdges.exchange(0u, std::memory_order_acq_rel);
         int s = sharedCtrlIdx.load(std::memory_order_acquire);
         if (s & 0x4) {
             int prev = sharedCtrlIdx.exchange(rtCtrlIdx, std::memory_order_acq_rel);
@@ -260,6 +291,7 @@ public:
             bool kAutoS = ctrl.triggerAutoDrive;
             bool kAutoE = ctrl.stopAutoDrive;
             bool kGrind = ctrl.triggerShiftGrind;
+            int grindGear = ctrl.grindGear;
             bool kClick = ctrl.triggerShiftClick;
             ctrl = ctrlSlots[rtCtrlIdx];
             ctrl.triggerDynoSweep  = kSweep;
@@ -267,10 +299,16 @@ public:
             ctrl.triggerAutoDrive  = kAutoS;
             ctrl.stopAutoDrive     = kAutoE;
             ctrl.triggerShiftGrind = kGrind;
+            if (kGrind) ctrl.grindGear = grindGear;
             ctrl.triggerShiftClick = kClick;
         }
-        uint32_t edges = pendingEdges.exchange(0u, std::memory_order_acq_rel);
+
         bool engineChanged = (ctrl.engineId != sim.cfg.id);
+        if (engineChanged || (edges & (EDGE_RESET_RUN | EDGE_RESET_STOPPED | EDGE_AUTO_START))) {
+            tailL=lastL;
+            tailR=lastR;
+            fadeFrames=384;
+        }
         if (engineChanged) {
             bool startRun = !(edges & EDGE_RESET_STOPPED);
             sim.selectEngine(ctrl.engineId, startRun);
@@ -297,16 +335,14 @@ public:
         float& outL, float& outR
     ) noexcept {
         if (sr == 48000) {
-            sim.stepAudioFrame48k(ctrl, outL, outR);
-            clearOneShots(ctrl);
+            renderNative(ctrl,outL,outR);
         } else {
             if (!resampler.initialized) resampler.init(sr);
             resampleFrac += stepRatio;
             while (resampleFrac >= 1.0) {
                 resampleFrac -= 1.0;
                 float sL = 0.0f, sR = 0.0f;
-                sim.stepAudioFrame48k(ctrl, sL, sR);
-                clearOneShots(ctrl);
+                renderNative(ctrl,sL,sR);
                 resampler.push48k(sL, sR);
             }
             resampler.eval(resampleFrac, outL, outR);
@@ -315,10 +351,14 @@ public:
 
     // Overflow-guarded SPSC WAV recording push
     inline void pushRecordingFrame(float outL, float outR) noexcept {
-        if (recording.load(std::memory_order_relaxed)) {
+        if (!recording.load(std::memory_order_acquire)) return;
+        recInFlight.store(true);
+        if (recording.load()) {
             uint64_t wp = recWritePos.load(std::memory_order_relaxed);
             uint64_t rp = recReadPos.load(std::memory_order_acquire);
-            if ((wp - rp) < REC_RING_CAP) {
+            if (recordedFrames.load(std::memory_order_relaxed) >= (UINT32_MAX-36u)/4u) {
+                recording.store(false);
+            } else if ((wp - rp) < REC_RING_CAP) {
                 size_t rIdx = static_cast<size_t>(wp & (REC_RING_CAP - 1));
                 recBufL[rIdx] = outL;
                 recBufR[rIdx] = outR;
@@ -328,6 +368,7 @@ public:
                 recDroppedFrames.fetch_add(1, std::memory_order_relaxed);
             }
         }
+        recInFlight.store(false);
     }
 
     // Wait-free RT telemetry publish (Audio -> UI)
@@ -373,60 +414,92 @@ private:
         bool isFloat = true;
         uint32_t bufFrames = 480;
 
-        HRESULT hr = CoCreateInstance(__uuidof(MMDeviceEnumerator), nullptr, CLSCTX_ALL,
-                                      __uuidof(IMMDeviceEnumerator), (void**)&pEnum);
-        if (SUCCEEDED(hr) && pEnum) {
-            hr = pEnum->GetDefaultAudioEndpoint(eRender, eConsole, &pDevice);
-            if (SUCCEEDED(hr) && pDevice) {
-                hr = pDevice->Activate(__uuidof(IAudioClient), CLSCTX_ALL, nullptr, (void**)&pClient);
-                if (SUCCEEDED(hr) && pClient) {
-                    hr = pClient->GetMixFormat(&pwfx);
-                    if (SUCCEEDED(hr) && pwfx) {
-                        sr = pwfx->nSamplesPerSec;
-                        ch = pwfx->nChannels;
-                        isFloat = (pwfx->wFormatTag == WAVE_FORMAT_IEEE_FLOAT);
-                        if (pwfx->wFormatTag == WAVE_FORMAT_EXTENSIBLE) {
-                            auto* ext = reinterpret_cast<WAVEFORMATEXTENSIBLE*>(pwfx);
-                            isFloat = (IsEqualGUID(ext->SubFormat, KSDATAFORMAT_SUBTYPE_IEEE_FLOAT) != 0);
-                        }
-                        REFERENCE_TIME defPeriod = 0, minPeriod = 0;
-                        pClient->GetDevicePeriod(&defPeriod, &minPeriod);
-                        REFERENCE_TIME reqDuration = std::max<REFERENCE_TIME>(defPeriod * 2, 160000);
-                        hr = pClient->Initialize(AUDCLNT_SHAREMODE_SHARED,
-                                                 AUDCLNT_STREAMFLAGS_EVENTCALLBACK,
-                                                 reqDuration, 0, pwfx, nullptr);
-                        if (SUCCEEDED(hr)) {
-                            pClient->SetEventHandle(hEvent);
-                            pClient->GetBufferSize(&bufFrames);
-                            hr = pClient->GetService(__uuidof(IAudioRenderClient), (void**)&pRender);
-                            if (SUCCEEDED(hr) && pRender) {
-                                BYTE* pData = nullptr;
-                                if (SUCCEEDED(pRender->GetBuffer(bufFrames, &pData))) {
-                                    std::memset(pData, 0, bufFrames * pwfx->nBlockAlign);
-                                    pRender->ReleaseBuffer(bufFrames, 0);
-                                }
-                                hr = pClient->Start();
-                                if (SUCCEEDED(hr)) {
-                                    wasapiOk = true;
-                                    deviceSampleRate.store(sr);
-                                    bufferFrames.store(bufFrames);
-                                    audioReady.store(true);
-                                    deviceStatus.store("WASAPI Active", std::memory_order_release);
-                                }
-                            }
-                        }
-                    }
-                }
-            }
+        if (FAILED(CoCreateInstance(__uuidof(MMDeviceEnumerator), nullptr, CLSCTX_ALL,
+                                    __uuidof(IMMDeviceEnumerator), (void**)&pEnum))) {
+            pEnum = nullptr;
         }
 
-        double stepRatio = 48000.0 / static_cast<double>(sr);
+        double stepRatio = 1.0;
         double resampleFrac = 0.0;
         PolyphaseSincResampler16 resampler;
-        if (sr != 48000) resampler.init(sr);
         double cpuLoadSmooth = 0.0;
         bool streamPrimed = false;
         SimControls ctrl{};
+
+        auto closeWasapi = [&]() noexcept {
+            if (pClient) { pClient->Stop(); pClient->Release(); pClient = nullptr; }
+            if (pRender) { pRender->Release(); pRender = nullptr; }
+            if (pwfx)    { CoTaskMemFree(pwfx); pwfx = nullptr; }
+            if (pDevice) { pDevice->Release(); pDevice = nullptr; }
+            wasapiOk = false;
+            streamPrimed = false;
+            audioReady.store(false, std::memory_order_release);
+            bufferFrames.store(0, std::memory_order_release);
+        };
+
+        auto openWasapi = [&]() noexcept -> bool {
+            closeWasapi();
+            if (!pEnum) return false;
+            HRESULT ohr = pEnum->GetDefaultAudioEndpoint(eRender, eConsole, &pDevice);
+            if (FAILED(ohr) || !pDevice) { closeWasapi(); return false; }
+            ohr = pDevice->Activate(__uuidof(IAudioClient), CLSCTX_ALL, nullptr, (void**)&pClient);
+            if (FAILED(ohr) || !pClient) { closeWasapi(); return false; }
+            ohr = pClient->GetMixFormat(&pwfx);
+            if (FAILED(ohr) || !pwfx) { closeWasapi(); return false; }
+
+            sr = pwfx->nSamplesPerSec;
+            ch = pwfx->nChannels;
+            isFloat = (pwfx->wFormatTag == WAVE_FORMAT_IEEE_FLOAT);
+            if (pwfx->wFormatTag == WAVE_FORMAT_EXTENSIBLE) {
+                auto* ext = reinterpret_cast<WAVEFORMATEXTENSIBLE*>(pwfx);
+                isFloat = (IsEqualGUID(ext->SubFormat, KSDATAFORMAT_SUBTYPE_IEEE_FLOAT) != 0);
+            }
+            // Never reinterpret packed PCM24/32 samples as int16.
+            bool pcm16 = pwfx->wFormatTag == WAVE_FORMAT_PCM ||
+                (pwfx->wFormatTag == WAVE_FORMAT_EXTENSIBLE &&
+                 IsEqualGUID(reinterpret_cast<WAVEFORMATEXTENSIBLE*>(pwfx)->SubFormat, KSDATAFORMAT_SUBTYPE_PCM));
+            bool supported = sr > 0 && ch > 0 && ((isFloat && pwfx->wBitsPerSample == 32) ||
+                (pcm16 && pwfx->wBitsPerSample == 16)) && pwfx->nBlockAlign == ch * pwfx->wBitsPerSample / 8;
+            REFERENCE_TIME defPeriod = 0, minPeriod = 0;
+            pClient->GetDevicePeriod(&defPeriod, &minPeriod);
+            REFERENCE_TIME reqDuration = std::max<REFERENCE_TIME>(defPeriod * 2, 160000);
+            ohr = supported ? pClient->Initialize(AUDCLNT_SHAREMODE_SHARED,
+                                                  AUDCLNT_STREAMFLAGS_EVENTCALLBACK,
+                                                  reqDuration, 0, pwfx, nullptr) : AUDCLNT_E_UNSUPPORTED_FORMAT;
+            if (SUCCEEDED(ohr)) ohr = pClient->SetEventHandle(hEvent);
+            if (SUCCEEDED(ohr)) ohr = pClient->GetBufferSize(&bufFrames);
+            if (SUCCEEDED(ohr)) ohr = pClient->GetService(__uuidof(IAudioRenderClient), (void**)&pRender);
+            if (SUCCEEDED(ohr) && pRender) {
+                BYTE* pData = nullptr;
+                if (SUCCEEDED(pRender->GetBuffer(bufFrames, &pData))) {
+                    std::memset(pData, 0, bufFrames * pwfx->nBlockAlign);
+                    pRender->ReleaseBuffer(bufFrames, 0);
+                }
+                ohr = pClient->Start();
+                if (SUCCEEDED(ohr)) {
+                    wasapiOk = true;
+                    stepRatio = 48000.0 / static_cast<double>(sr);
+                    resampleFrac = 0.0;
+                    if (sr != 48000) resampler.init(sr);
+                    deviceSampleRate.store(sr, std::memory_order_release);
+                    bufferFrames.store(bufFrames, std::memory_order_release);
+                    audioReady.store(true, std::memory_order_release);
+                    deviceStatus.store("WASAPI Active", std::memory_order_release);
+                    return true;
+                }
+            }
+            closeWasapi();
+            return false;
+        };
+
+        if (!openWasapi()) {
+            sr = 48000;
+            stepRatio = 1.0;
+            resampleFrac = 0.0;
+            deviceSampleRate.store(48000, std::memory_order_release);
+            deviceStatus.store("No supported WASAPI endpoint - silent clock", std::memory_order_release);
+        }
+        auto lastReopenAttempt = std::chrono::steady_clock::now();
 
         auto publishTelemetry = [&](const SimControls& c, double cpuLoad) noexcept {
             sim.fillTelemetry(snapshots[backSnapIdx], c, cpuLoad);
@@ -438,6 +511,16 @@ private:
             pullControlsFromMailbox(ctrl);
         };
 
+        auto handleDeviceLost = [&]() noexcept {
+            closeWasapi();
+            sr = 48000;
+            stepRatio = 1.0;
+            resampleFrac = 0.0;
+            deviceSampleRate.store(48000, std::memory_order_release);
+            deviceStatus.store("Audio device disconnected - silent clock", std::memory_order_release);
+            lastReopenAttempt = std::chrono::steady_clock::now();
+        };
+
         while (running.load(std::memory_order_relaxed)) {
             pullControls();
 
@@ -446,7 +529,11 @@ private:
                 if (waitRes != WAIT_OBJECT_0 && waitRes != WAIT_TIMEOUT) continue;
 
                 UINT32 padding = 0;
-                if (FAILED(pClient->GetCurrentPadding(&padding))) continue;
+                HRESULT padHr = pClient->GetCurrentPadding(&padding);
+                if (FAILED(padHr)) {
+                    handleDeviceLost();
+                    continue;
+                }
                 if (streamPrimed && (waitRes == WAIT_TIMEOUT || padding == 0)) {
                     underrunCount.fetch_add(1, std::memory_order_relaxed);
                 }
@@ -454,60 +541,81 @@ private:
                 if (framesToWrite == 0) continue;
 
                 BYTE* pData = nullptr;
-                if (SUCCEEDED(pRender->GetBuffer(framesToWrite, &pData))) {
-                    auto tStart = std::chrono::steady_clock::now();
+                HRESULT bufHr = pRender->GetBuffer(framesToWrite, &pData);
+                if (FAILED(bufHr)) {
+                    if (bufHr == AUDCLNT_E_DEVICE_INVALIDATED || bufHr == AUDCLNT_E_SERVICE_NOT_RUNNING ||
+                        bufHr == AUDCLNT_E_ENDPOINT_CREATE_FAILED) {
+                        handleDeviceLost();
+                    }
+                    continue;
+                }
+                auto tStart = std::chrono::steady_clock::now();
 
-                    for (UINT32 f = 0; f < framesToWrite; ++f) {
-                        float outL = 0.0f, outR = 0.0f;
-                        stepDeviceFrame(ctrl, sr, stepRatio, resampleFrac, resampler, outL, outR);
-                        scopeRing.push(outL, outR);
-                        pushRecordingFrame(outL, outR);
+                for (UINT32 f = 0; f < framesToWrite; ++f) {
+                    float outL = 0.0f, outR = 0.0f;
+                    stepDeviceFrame(ctrl, sr, stepRatio, resampleFrac, resampler, outL, outR);
 
-                        if (isFloat) {
-                            float* dst = reinterpret_cast<float*>(pData) + f * ch;
-                            dst[0] = outL;
-                            if (ch >= 2) dst[1] = outR;
-                            for (uint32_t c = 2; c < ch; ++c) dst[c] = 0.0f;
+                    pushRecordingFrame(outL, outR);
+
+                    if (isFloat) {
+                        float* dst = reinterpret_cast<float*>(pData) + f * ch;
+                        if (ch == 1) {
+                            dst[0] = 0.5f * (outL + outR);
                         } else {
-                            int16_t* dst = reinterpret_cast<int16_t*>(pData) + f * ch;
+                            dst[0] = outL;
+                            dst[1] = outR;
+                            for (uint32_t c = 2; c < ch; ++c) dst[c] = 0.0f;
+                        }
+                    } else {
+                        int16_t* dst = reinterpret_cast<int16_t*>(pData) + f * ch;
+                        if (ch == 1) {
+                            float mono = 0.5f * (outL + outR);
+                            dst[0] = static_cast<int16_t>(std::clamp(mono, -1.0f, 1.0f) * 32767.0f);
+                        } else {
                             dst[0] = static_cast<int16_t>(std::clamp(outL, -1.0f, 1.0f) * 32767.0f);
-                            if (ch >= 2) dst[1] = static_cast<int16_t>(std::clamp(outR, -1.0f, 1.0f) * 32767.0f);
+                            dst[1] = static_cast<int16_t>(std::clamp(outR, -1.0f, 1.0f) * 32767.0f);
                             for (uint32_t c = 2; c < ch; ++c) dst[c] = 0;
                         }
                     }
-
-                    pRender->ReleaseBuffer(framesToWrite, 0);
-                    streamPrimed = true;
-
-                    auto tEnd = std::chrono::steady_clock::now();
-                    double workSec = std::chrono::duration<double>(tEnd - tStart).count();
-                    double quantumSec = static_cast<double>(framesToWrite) / static_cast<double>(sr);
-                    double loadPct = 100.0 * workSec / std::max(quantumSec, 1e-6);
-                    cpuLoadSmooth += 0.15 * (loadPct - cpuLoadSmooth);
-
-                    publishTelemetry(ctrl, cpuLoadSmooth);
                 }
+
+                HRESULT relHr = pRender->ReleaseBuffer(framesToWrite, 0);
+                if (FAILED(relHr)) {
+                    handleDeviceLost();
+                    continue;
+                }
+                streamPrimed = true;
+
+                auto tEnd = std::chrono::steady_clock::now();
+                double workSec = std::chrono::duration<double>(tEnd - tStart).count();
+                double quantumSec = static_cast<double>(framesToWrite) / static_cast<double>(sr);
+                double loadPct = 100.0 * workSec / std::max(quantumSec, 1e-6);
+                cpuLoadSmooth += 0.15 * (loadPct - cpuLoadSmooth);
+
+                publishTelemetry(ctrl, cpuLoadSmooth);
             } else {
                 auto tStart = std::chrono::steady_clock::now();
                 for (int f = 0; f < 480; ++f) {
                     float l, r;
-                    sim.stepAudioFrame48k(ctrl, l, r);
-                    clearOneShots(ctrl);
-                    scopeRing.push(l, r);
+                    renderNative(ctrl, l, r);
                     pushRecordingFrame(l, r);
                 }
                 auto tEnd = std::chrono::steady_clock::now();
                 double workSec = std::chrono::duration<double>(tEnd - tStart).count();
                 cpuLoadSmooth += 0.15 * (100.0 * workSec / 0.010 - cpuLoadSmooth);
                 publishTelemetry(ctrl, cpuLoadSmooth);
-                Sleep(8);
+
+                if (pEnum && std::chrono::duration<double>(tEnd - lastReopenAttempt).count() >= 2.0) {
+                    lastReopenAttempt = tEnd;
+                    openWasapi();
+                }
+                if (!wasapiOk) {
+                    std::this_thread::sleep_until(tStart + std::chrono::milliseconds(10));
+                }
             }
         }
 
-        if (pClient) { pClient->Stop(); pClient->Release(); }
-        if (pRender) pRender->Release();
-        if (pwfx) CoTaskMemFree(pwfx);
-        if (pDevice) pDevice->Release();
+        closeWasapi();
         if (pEnum) pEnum->Release();
         if (hEvent) CloseHandle(hEvent);
         CoUninitialize();

@@ -1,0 +1,7 @@
+F1 PASS t=42.86s phases=1fff stalls=0 cut=0.000s up/down=5/5 peak=278.8 hold=4.0000s spread=1.09 km/h pedalTravel=0.648 downMax=7379 end=0.0km/h G0 1170rpm
+F2 PASS t=47.28s phases=1fff stalls=0 cut=0.000s up/down=5/5 peak=232.1 hold=4.0000s spread=5.51 km/h pedalTravel=0.613 downMax=4965 end=0.0km/h G0 847rpm
+F3 PASS t=39.95s phases=1fff stalls=0 cut=0.000s up/down=5/5 peak=286.8 hold=4.0000s spread=3.06 km/h pedalTravel=4.912 downMax=9907 end=0.0km/h G0 1260rpm
+F4 PASS t=40.85s phases=1fff stalls=0 cut=0.000s up/down=4/4 peak=139.2 hold=4.0000s spread=3.39 km/h pedalTravel=0.725 downMax=4360 end=0.0km/h G0 1206rpm
+F5 PASS t=39.82s phases=1fff stalls=0 cut=0.000s up/down=5/5 peak=150.5 hold=4.0000s spread=0.69 km/h pedalTravel=3.532 downMax=6398 end=0.0km/h G0 1490rpm
+F6 PASS t=29.01s phases=1fff stalls=0 cut=0.000s up/down=3/3 peak=69.6 hold=4.0000s spread=1.21 km/h pedalTravel=2.392 downMax=6981 end=0.0km/h G0 2104rpm
+F7 PASS t=51.41s phases=1fff stalls=0 cut=0.000s up/down=5/5 peak=286.3 hold=4.0000s spread=2.92 km/h pedalTravel=0.944 downMax=5000 end=0.0km/h G0 628rpm

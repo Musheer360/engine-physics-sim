@@ -24,17 +24,17 @@ struct ButterworthLP2 {
     float a1 = 0.0f, a2 = 0.0f;
     float x1 = 0.0f, x2 = 0.0f, y1 = 0.0f, y2 = 0.0f;
 
-    void configure(float cutoffHz, float sampleRate) noexcept {
+    void configure(float cutoffHz, float sampleRate, float Q = 0.70710678f) noexcept {
         float fc = std::clamp(cutoffHz, 20.0f, sampleRate * 0.45f);
         float K = std::tan(static_cast<float>(PI) * fc / sampleRate);
         float K2 = K * K;
-        float sqrt2K = 1.41421356237f * K;
-        float norm = 1.0f / (1.0f + sqrt2K + K2);
+        float invQK = K / std::max(Q, 0.25f);
+        float norm = 1.0f / (1.0f + invQK + K2);
         b0 = K2 * norm;
         b1 = 2.0f * b0;
         b2 = b0;
         a1 = 2.0f * (K2 - 1.0f) * norm;
-        a2 = (1.0f - sqrt2K + K2) * norm;
+        a2 = (1.0f - invQK + K2) * norm;
     }
 
     void reset() noexcept { x1 = x2 = y1 = y2 = 0.0f; }
@@ -55,17 +55,17 @@ struct ButterworthHP2 {
     float a1 = 0.0f, a2 = 0.0f;
     float x1 = 0.0f, x2 = 0.0f, y1 = 0.0f, y2 = 0.0f;
 
-    void configure(float cutoffHz, float sampleRate) noexcept {
+    void configure(float cutoffHz, float sampleRate, float Q = 0.70710678f) noexcept {
         float fc = std::clamp(cutoffHz, 15.0f, sampleRate * 0.45f);
         float K = std::tan(static_cast<float>(PI) * fc / sampleRate);
         float K2 = K * K;
-        float sqrt2K = 1.41421356237f * K;
-        float norm = 1.0f / (1.0f + sqrt2K + K2);
+        float invQK = K / std::max(Q, 0.25f);
+        float norm = 1.0f / (1.0f + invQK + K2);
         b0 = norm;
         b1 = -2.0f * norm;
         b2 = norm;
         a1 = 2.0f * (K2 - 1.0f) * norm;
-        a2 = (1.0f - sqrt2K + K2) * norm;
+        a2 = (1.0f - invQK + K2) * norm;
     }
 
     void reset() noexcept { x1 = x2 = y1 = y2 = 0.0f; }

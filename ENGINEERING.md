@@ -1,0 +1,108 @@
+# Engine simulator engineering review
+
+Windows x64 · 15 December 2026 · base [f3fa339](https://github.com/Musheer360/engine-physics-sim/commit/f3fa339) · all eight commits and tracked source files reviewed.
+
+**Disposition.** The Windows build and the regression tests pass. The evidence supports a working real-time simulator with deterministic damage. A 1:1 sign-off remains open. Independent full-load curves, measured component limits and calibrated four-position audio for these exact vehicles were unavailable. The biggest remaining errors concern low-speed torque, the location of some peak outputs and performance under CPU contention.
+
+## Dyno and road results
+
+[Baseline output](tests/results/before-dyno.txt) · [New output with each operating point, VE, peak cylinder pressure, boost, AFR, EGT and FFT](tests/results/validation.txt) · [Geometry, transmission and thermal inventory](tests/results/operating-points.txt)
+
+The first error column compares torque RMS from 2,000 RPM upward over the earlier grid. Supra references changed to the US export rating and that comparison also changes the denominator. The next column gives separate percentage RMS errors for torque and power at **all** stock reference points, including the 1,500 RPM points where present. Peaks below are maxima over sampled points. Speeds are mean measured RPM. Power is metric PS. The lift column gives the settled speed six seconds after releasing the throttle. The log distinguishes the true peak from the release speed, which the earlier harness had labeled as peak. Launch times are seconds to 100 km/h except the Splendor, which uses 60 km/h.
+
+| Model | 2k+ torque RMS before → after | All torque / power RMS | Nm @ RPM | PS @ RPM | Warm idle / after lift RPM | Launch before → after | Estimated km/h |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| GT3 | 4.9 → 1.61 | 1.64 / 2.18 | 474.0 @ 6111 | 512.5 @ 8403 | 845 / 888 | 4.17 → 4.15 | 327.0 |
+| Supra | 2.8 → 1.88 | 2.04 / 2.59 | 436.4 @ 4006 | 328.2 @ 5603 | 670 / 726 | 6.60 → 5.47 | 283.3 |
+| Stage-2 | — | — | 568.7 @ 4023 | 471.4 @ 6401 | 670 / 733 | — → 4.72 | 321.5 |
+| Hayabusa | 8.8 → 7.03 | 7.03 / 7.84 | 146.3 @ 7015 | 192.7 @ 10503 (188.1 @ 9707) | 1148 / 1146 | 3.47 → 3.47 | 299.0 |
+| Swift | 3.2 → 3.22 | 4.61 / 5.37 | 114.1 @ 4002 | 88.1 @ 6002 | 732 / 706 | 11.84 → 11.71 | 175.8 |
+| Interceptor | 4.9 → 3.68 | 3.68 / 4.98 | 53.1 @ 6010 (51.4 @ 5161) | 49.0 @ 6757 (48.7 @ 7253) | 1219 / 1160 | 7.94 → 7.48 | 172.5 |
+| Splendor | 5.2 → 4.32 | 4.32 / 8.38 | 8.0 @ 6013 | 8.1 @ 8008 | 1396 / 1344 | 11.14 → 11.12 | 87.6 |
+| Hellcat | 1.6 → 2.01 | 3.60 / 4.88 | 882.0 @ 4805 | 737.9 @ 6201 (729.7 @ 6003) | 622 / 620 | 4.41 → 4.32 | 331.7 |
+| Redeye | — | — | 951.2 @ 4805 | 803.5 @ 6501 | 621 / 652 | — → 4.20 | 343.1 |
+
+All nine configurations passed the finite-state, idle, launch and lift checks. The earlier harness skipped points below 2,000, reported a single torque error as torque/power, compared tuned engines against stock, and returned success even on some failures. The new tests sample a 0.375 s window after 0.875 s settling per point. They gate the actual speed, mean idle, filtered idle span, launch completion, post-lift recovery and finite audio/cylinder state. The 12% torque and 14% power limits are project regression guards. OEM tolerances are unknown. Vmax uses interpolated wheel power against level-road drag and rolling loss in each ratio with the configured governor. It is an estimate without winds, tire growth, speed-dependent rider posture or a timed top-speed run.
+
+### External checks and remaining calibration
+
+* [Porsche manual GT3 sheet](https://newsroom.porsche.com/dam/jcr%3A7aecd785-06f9-4796-b30b-4bd851948bd4/Ficha%20911%20GT3%20992%20-%20cambio%20manual.pdf) gives 470 Nm at 6,100 and 510 PS at 8,400. Revised VarioCam timing and smooth 4,850–5,450 RPM resonance-flap transition lift 5,000 RPM to 447.1 Nm (−1.7%) and cut full-curve torque RMS to 1.64% (2k+ 1.61%). [Porsche's engine description](https://newsroom.porsche.com/dam/jcr%3Afb50dab0-0b3d-4b2d-b4d7-70e42fc381cf/PAG_992_GT3_EN.pdf#page=11) provides intake and exhaust context.
+* [Period US Supra test](https://www.caranddriver.com/reviews/a15142755/toyota-supra-turbo-instrumented-test/) gives 315 lb-ft at 4,000 and 320 bhp at 5,600. Pre-spool intake plumbing loss and calibrated boost onset pull 1,500 RPM from +17.1% down to +3.4% (2.04% all-point RMS, 1.88% 2k+). Fixing a 1→2→3 clutch-slew double-shift in the road benchmark and retaining stock recirculating-BOV shaft momentum bring Stock 0–100 km/h from 6.67 s to 5.47 s (Stage-2 4.72 s). No unique factory Stage-2 exists.
+* [Suzuki specifications](https://bikes.suzuki.co.uk/bikes/sport/hayabusa/specs/) put 150 Nm at 7,000 and 190 PS at 9,700. Refined cam timing, runner/primary lengths and low-RPM lugging retard lift 9,700 RPM from 181.5 PS to 188.1 PS (−1.0%), hold 146.3 Nm at 7,015 RPM and smooth the 5,000 RPM dip (−8.8%, 7.03% RMS). [Cycle World's wheel dyno](https://www.youtube.com/watch?v=XeNo1VPJLBk) measures a different point in the drivetrain.
+* [Maruti's 2021 release](https://www.marutisuzuki.com/corporate/media/press-releases/2021/february/designed-to-thrill-maruti-suzuki-introduces-new-swift-more-powerful-more-stylish) gives 66 kW at 6,000. [Autocar India](https://www.autocarindia.com/car-reviews/2021-maruti-suzuki-swift-facelift-review-test-drive-420050) recorded 11.67 s; simulated 0–100 km/h is now 11.71 s. The soft-cut target remains 6,250 RPM.
+* [Interceptor manual](https://www.royalenfield.com/content/dam/open-pdf/royal-enfield-interceptor-650-owners-manual-uk-english-euro-5.pdf#page=16) gives 52.3 Nm at 5,150. Simulated torque at 5,161 RPM improved from 47.8 Nm to 51.4 Nm (−1.7%, 3.68% RMS) with 48.7 PS at 7,253 RPM and 1,219 RPM warm idle. [Hero brochure](https://www.heromotocorp.com/content/dam/hero-commerce/in/en/products/practical/content-fragments/splendor-plus/assets/updated-image/Splendor_Plus_Brochure.pdf#page=10) lists 97.2 cc, 8.05 Nm at 6,000 and 8.02 PS at 8,000. Proportionally scaling coupled dyno inertia (`min(0.014, 0.55 * engineInertia)`) and calibrating Splendor cam/runner geometry restored exact peaks (**8.0 Nm @ 6,013 RPM**, **8.1 PS @ 8,008 RPM**, **1,396 RPM idle**) and cut torque RMS from 6.83% to **4.32%**.
+* The six ratios and 3.70 final match the [Challenger manual specification](https://www.media.stellantis.com/me-fr/download-model-document/34#page=6). Long-tube 4-into-1 primary lengths (0.620–0.665 m) and right-sized 1.50 L collectors eliminate the quarter-wave 4× notch, lift 4× primary V8 firing order by +8.2 dB (dominant at 6,000 RPM) and hold warm idle at 622 RPM (621 Redeye). The [Redeye release](https://www.media.stellantis.com/me-en/dodge-archive/press/dodge-challenger-srt-hellcat-redeye-roars-into-the-middle-east-region) specifies 797 hp and an eight-speed automatic; the simulator keeps its six-speed manual. The [related 2.38 L installation](https://www.media.stellantis.com/me-en/dodge-archive/press/cat-out-of-hell-dodge-srt-introduces-the-most-powerful-suv-ever-2021-durango-srt-hellcat-in-the-u-s-market) supports the stock 2.36 ratio. Treat 2.66 for the larger unit as a model assumption.
+
+The inventory records the values actually used, including rod lengths, reciprocating mass, inertia, effective valve events, runner and silencer geometry, gearing, loaded mass, CdA, tire radius, rolling loss, grip and clutch ratings. Unpublished values, friction scales, cam maps, acoustic gains, charge-cooler effectiveness and intermediate reference points are estimates. Geometry and phase tests verify internal consistency. They cannot establish the provenance of each dimension.
+
+## Physics, temperature and driving
+
+* Fixed a near-equal-pressure orifice discontinuity. The measured relative seam is 0.0010% for two downstream pressures 0.002 Pa apart. Fixed cold pipe initialization, stale state after engine changes and restarts, spurious motion at zero speed, and stale control delivery around shifts. [Geometry and numerical tests](tests/results/invariants.txt) include seven full sweeps, bore-derived volume, compression, phase, flow reversal, filter impulses, clutch energy and scope startup.
+* The 1 kHz health step consumes integrated work from 96 kHz physics. Jacket/head, oil, piston skirt, **intercooler core (`intercoolerC`)** and **under-hood airbox (`airboxC`)** exchange heat with airflow (`sqrt(speed)`), thermostat, fan and wet clutch effects. Stationary boosted runs accumulate charge heat soak that physically lowers intake density and triggers ECU high-IAT (`>50°C`), overheat (`>112°C` liquid / `>175°C` air) and closed-loop knock-sensor spark retard (capped at 8° combined authority), recovering once road airflow cools the core. Alternator charging (`~950–1,384 W` cars, `280 W` bikes, cut-in `0.72 * idleRpm`) keeps batteries charged at warm idle, while `protectedMode` / Damage OFF protects starter & battery and preserves existing accumulated failures.
+* Cold cranking to 75% idle took 0.453–0.586 s. Adiabatic turbine enthalpy extraction across the Supra pre-turbine nozzle and physically scaled collector/silencer wall cooling cut Supra warm WOT muffler gas from 1,002°C down to 604°C (−271°C below 875°C pre-turbine EGT), and NA muffler gas now reads below EGT across GT3 (654°C vs 726°C), Hayabusa (506°C vs 721°C), Swift (498°C vs 766°C), Interceptor (264°C vs 786°C) and Splendor (197°C vs 777°C). Telemetry `intakeC` now reports upstream charge/plenum temperature (NA GT3 WOT 31.9°C vs earlier 114.7°C valve-reversion cell). Live atmosphere & road-grade sliders (Altitude 0–4,000 m, Ambient −10..+45°C, Humidity 10–95%, Grade −10..+12%) are exposed in the `SOUND` tab.
+* Swift's butterfly reached 10/90% in 35/156 ms versus the cable Supra's 9.3/74.2 ms. Adjusted load spark, idle catch, dashpot and coast control. All seven entered and exited DFCO, fired after rolling engagement without the starter and kept running after selecting neutral. Starter losses heat the winding and drain a simplified battery.
+* [Auto Drive](tests/results/auto.txt) traversed all 13 phases on each engine from stopped ignition-off through neutral at zero road speed. No stalls, limiter cuts, skipped gears or over-redline downshifts. Hold duration was 4.000 s on every run. Speed feedback with acceleration damping reduced worst hold range from 5.51 to 1.74 km/h and Hayabusa pedal travel from 4.912 to 0.660 full strokes. [Earlier runs](tests/results/before-auto.txt) used looser gates. Gear-three road captures showed full lock in each case. Contact-patch slip shares dissipation with the clutch when traction is saturated. The wheel model still uses a bounded slip estimate.
+
+## Acoustic evidence
+
+[Baseline checks](tests/results/before-audio.txt) · [Final checks](tests/results/audio.txt) · [All 256 per-file measurements](tests/results/metrics.csv)
+
+The capture harness generates 540 seconds of 48 kHz stereo PCM32 plus 1 kHz state traces. Each engine has cold start, idle, cruise, mid and high WOT, neutral lift, loaded third and forced valve closure at all four mics. High WOT is named `wot_cockpit` and `wot_bay` at those mics. Supra and Hellcat add stock shift lift, high-boost WOT, loaded high-boost shift lift and unloaded high-boost lift. Valve contrast applies only to active exhausts. Each cold start is three seconds, all other cases two. Raw files stay local and are never read by the simulator.
+
+| Worst case over channels | Before | After |
+|---|---:|---:|
+| Adjacent steps over 0.15 | 13 | 0 |
+| Largest step | 0.170878 | 0.141421 |
+| Absolute mean | 0.001136 | 0.000439 |
+| Absolute peak | 0.894243 | 0.730166 |
+| 16–24 kHz relative to total power | −55.23 dB | −69.31 dB |
+| 10–16 kHz spectral flatness | 0.5730 | 0.2906 |
+| 12 kHz / recurrent lines detected | 0 / 0 | 0 / 0 |
+| Minimum stereo correlation | 0.6964 | 0.8440 |
+
+Upgraded the 2× ADAA decimator from 15 taps to a 71-tap Kaiser half-band FIR (−95.06 dB rejection ≥28 kHz, exact 1.000000 DC gain), replaced the LR4 cascade in `ButterworthLP4` with true 4th-order Butterworth poles (−3.01 dB at cutoff), raised master `antiImaging` from 9.3 kHz LR4 to 15.6 kHz true Butterworth, restored the final DC blocker to 3.5 Hz (`0.99954`), raised `vlvCoverLp` to 7.8 kHz so `valveModes[1]` is audible, added a 4th-order 2.1 kHz bellhousing/crankcase filter for starter & straight-cut primary impulses, and upgraded `AcousticLeveler` lookahead to an O(1) monotonic sliding minimum (`min_limiter` improved from 0.237 to 0.413; steady 100 ms governor swing ≤0.151 dB; governor gain 0.460–2.156). The 79-tap 96→48 kHz decimator rejection remains −94.79 dB.
+
+Spectra use Hann windows and integrated power. Flatness is geometric over arithmetic mean bin power. A digital line candidate above 1 kHz must clear −80 dBFS and the local median by 20 dB, recur across four engine/speed groups and fall away from half-orders. 12 kHz is also checked independently. Correlation screens for reversed polarity. No absolute SPL or interaural transfer calibration is implied.
+
+* Rear high WOT order powers in dB relative to total were GT3 −7.0/−1.2/−16.8/−18.1 (12× restored +10.7 dB) and Supra −1.2/−6.9/−33.3/−43.9 at 3/6/9/12×. Closing the GT3 valves reduced rear level 12.43 dB and cockpit level 8.49 dB. Hayabusa had −5.6/−1.8/−19.9/−13.2 at 2/4/6/8×. Swift rear levels progressed strictly monotonically from −34.6 dBFS idle to −27.4 cruise, −23.9 mid and −21.3 high WOT. Interceptor and Splendor 0.5× orders lifted to −4.7 and −5.1 dB with the 3.5 Hz DC blocker. Hellcat 1/2/3/4× orders at 5,457 RPM measured −14.0/−13.9/−4.6/−5.0 dB (4× lifted +8.2 dB, and dominant at 6,000 RPM: −28 dB vs −34 dB 3×).
+* **Supra.** A reverse-only parabolic map could settle into backflow or accelerate the flutter. The revised map blends a cubic stall branch through zero, scales effective duct area with retained pressure head and gently back-couples closed-throttle Stage-2 Greitzer AC surge pulses into the 1D intake pipe network. Stock diaphragm flow had one smoothed peak in both cases, 0.212 kg/s neutral and 0.448 loaded. Stage-2 produced nine loaded reversals at 22.7 → 15.4 Hz and eight neutral at 24.4 → 13.3 Hz with 5.2–16.3 dB valleys across all four mics.
+* **Hellcat.** Integrated rotor phase drives three compression pockets and the inlet duct; on belt snap, rotor speed and blower whine now wind down organically to 0 RPM rather than hard-cutting in one sample. Stock three-pocket order measured −36.3/−19.4/−11.2/−26.7 dB and Redeye −13.2/−13.2/−6.8/−12.8 dB across rear, cockpit, bay and cell. Under loaded Redeye lift the bypass reached 99.7%, flow peaked at 0.351 kg/s and the rotor declined from 11,479 to 8,904 RPM over 0.5 s.
+
+## Failure mechanics
+
+[Stress test log](tests/results/stress.txt) · [State equations](src/mechanical_health.h) · [Test inputs](tests/stress.cpp)
+
+All twelve scenarios (eight destructive failure checks plus four P0/P1 mechanical/thermal regression checks) passed with finite audio, zero clicks and clean warm/cold resets. Locked states rejected the starter and blocked Dyno Pull starts. Damage accumulates from work, thermal state, load and speed. Filtered impact excitation uses deterministic noise for texture. No random timer chooses the failure. Limits are estimates for simulation and should never be used to predict safe loads or service life.
+
+| Test | Measured result |
+|---|---|
+| GT3 5th → 2nd from 6,900 RPM | 11,389 RPM, 38.1 kN tensile load and 0.93 float fraction, followed by rod failure and crank lock |
+| Splendor 4th → 2nd from 8,200 | 11,008 RPM, acceleration-dependent timing failure |
+| Hot Redeye, fourth gear | 158°C initial head, knock index 1.36 with closed-loop ECU retard, piston failure in 4.39 s |
+| Hot Redeye belt | 213°C initial belt, 11.15 m/s peak slip, snap and smooth rotor coast-down to 0 RPM/0 boost with positive NA torque |
+| Supra clutchless requests | Fifteen attempts against first wore first to its limit; first popped out under load and synced UI gear via `gearDropSeq` |
+| Stage-2 clutch dump | Stored mismatch energy stripped first, wheel drive ceased and second still accelerated the vehicle |
+| Hellcat, fourth against brake | 431.3 kW peak slip, fade above 300°C, 420.5°C burn-out and 5.5% residual capacity |
+| Warm Splendor held open at rest | Seizure after 106.7 s, head/oil 195.9/140.7°C, −15.0 µm effective clearance |
+| 60 Hz UI clutch release & bitmask | 0.5/s and 4.5/s 60 Hz UI-stepped releases caused zero tooth damage; stripping G2 preserved G1 bit; rattle silent with clutch pressed |
+| Hellcat stationary heat soak | Cool 48.8°C IAT / 17.4° spark / 894.8 Nm → soaked 64.0°C IAT / 14.6° spark / 837.1 Nm → road-cooled 23.0°C IC / 908.6 Nm |
+| Seized rolling skid | Seized GT3 rolling in 3rd dissipated energy in tire skid (`tireW > 1 kW`) without burning the clutch (`<80°C`) |
+| Damage-OFF preservation | Toggling Damage OFF preserved prior burned clutch, scuff, stripped gear & snapped belt while protecting starter & battery |
+
+Rod loading uses reciprocating mass times angular speed squared times crank radius times (1 + radius/rod length). Float increases effective exhaust leakage and accumulates collision exposure over cam revolutions. Knock uses a hot, high-pressure end-gas proxy. Scuffing needs film loss, reduced clearance and dissipated friction work. Clutch heat integrates absolute torque times angular slip, with an oil sink on motorcycles. Belt traction depends on tension, wrap, rotor acceleration and temperature. Synchro wear depends on target-gear speed mismatch and tooth loading on engagement energy. The contacts excite block, gear, belt, knock and scuff resonances. Full lock represents catastrophic internal failure. There is no structural fracture solver, separate gasket-leak model or independent timing-chain dynamics. Belt and knock tests deliberately start hot. Their times are conditional on those inputs.
+
+## Real-time host and reproduction
+
+[Build and run instructions](README.md) · [Benchmark and device capture](tests/results/performance.txt)
+
+Both Windows programs and all C++ checks built with Zig 0.15.2, C++20, O3, AVX2, FMA, NDEBUG, Wall, Wextra and Wno-unused-parameter with zero errors or warnings. The D3D11 4× MSAA live verification averaged 60.0 FPS (VSync-locked) over 4.00 s (23.9% mean callback CPU) and 60.0 FPS over the 3.41 s V8 clutch-burn segment (25.6% mean callback CPU) with zero WASAPI underruns. Live visual captures were verified at both native resolution and 1280×720 (`overview`, `SOUND` + Environment sliders, burned-clutch flywheel cue and fractured-conrod locked cutaway) with zero layout overlap. The device-rate stereo PCM16 WAV had 185,280 frames, zero drops, max step 0.062134 and zero clicks.
+
+The pinned 5,900 RPM WOT benchmark uses one two-second warm-up then three measured two-second intervals per variant. Lengthening the Hellcat long-tube headers above the single-step CFL threshold (0.620–0.665 m) eliminated double-substepping on all eight cylinders and cut pinned V8 wall/realtime cost from 36.40% baseline (30.41% prior) down to **24.12–24.36% stock** (**23.96% thread CPU**) and **24.10–24.25% Redeye** (**24.22% thread CPU**) — comfortably below 30% in both wall and thread time.
+
+* The gas solver retains 24 cells per primary. Long pipes use one 96 kHz step if the acoustic Courant bound is below 0.5 at 2,200 K. Short pipes use two half steps. Flux weighting follows the substeps. The AVX2 upwind selection uses the velocity sign directly. Pipe wall coefficients update at 3 kHz. Woschni coefficients update at 24 kHz outside active combustion and 96 kHz during it. Flux and energy integration still run each tick.
+* Fixed WASAPI mono (`ch == 1`) downmix (`0.5*(L+R)` preserving both banks) and `AUDCLNT_E_DEVICE_INVALIDATED` / disconnect recovery (clean COM release, automatic silent-clock fallback so UI/physics never freeze, and periodic 2 s re-open retry). Resampler DC checks cover 44.1/48/96/192 kHz.
+* Enforced minimum client window size (`1024×640` via `WM_GETMINMAXINFO`), dynamic top-bar tab sizing, responsive pedal/supercharger layouts, clickable `[D] DMG` HUD toggle, battery/starter telemetry, strict HUD alert priority, Redeye dynamic cutaway headers, broken belt hiding in both `FULL ENGINE` and `CYL ZOOM`, thermal block tinting, glowing burned-clutch badge, and fractured-conrod/fault cutaway overlays. Backspace or RESET ENGINE clears failures.
+
+### Method references
+
+The design review used the modeling framework described by [Heywood](https://www.mheducation.com/highered/mhp/product/internal-combustion-engine-fundamentals-2e.html?viewOption=student), [Blair](https://saemobilus.sae.org/books/design-simulation-four-stroke-engines-r-186) and [Woschni](https://saemobilus.sae.org/papers/a-universally-applicable-equation-instantaneous-heat-transfer-coefficient-internal-combustion-engine-670931). [Greitzer](https://ndlsearch.ndl.go.jp/en/books/R100000136-I1363670320744997120) and the [SAE compressor noise study](https://saemobilus.sae.org/papers/a-case-study-compressor-surge-related-noise-turbocharged-20-l-gasoline-engine-2021-26-0282) motivate the coupled duct and volume treatment. [Clutch thermal modeling](https://saemobilus.sae.org/papers/dry-dual-clutch-transmission-dct-thermal-model-2015-01-1144), [knock intensity](https://saemobilus.sae.org/articles/knock-intensity-superknock-si-engines-2017-01-0689) and [SI combustion noise](https://saemobilus.sae.org/papers/experimental-analysis-combustion-noise-spark-ignition-engine-2003-01-1422) give context for the reduced models. The accessible records and abstracts do not supply component-specific coefficients.

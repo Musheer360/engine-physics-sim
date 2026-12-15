@@ -5,7 +5,7 @@ $ErrorActionPreference = "Stop"
 Write-Host "Building GT3PhysicsSim.exe (C++20, AVX2+FMA3, Direct3D 11, WASAPI)..." -ForegroundColor Cyan
 
 python -m ziglang c++ `
-    -std=c++20 -O3 -mavx2 -mfma -DNDEBUG `
+    -std=c++20 -O3 -mavx2 -mfma -DNDEBUG -Wall -Wextra -Wno-unused-parameter `
     -Isrc src\main.cpp `
     -o GT3PhysicsSim.exe `
     -ld3d11 -ldxgi -ld3dcompiler_47 -lole32 -lavrt -luuid -lgdi32 -luser32

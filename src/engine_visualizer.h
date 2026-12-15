@@ -34,6 +34,74 @@ public:
     static constexpr Color4 COL_EXHAUST    = { 0.992f, 0.741f, 0.180f, 1.0f }; // #FDBD2E exhaust amber-gold
     static constexpr Color4 COL_COOLANT    = { 0.220f, 0.540f, 0.640f, 0.52f };
 
+    static inline Color4 thermalMetalTint(const TelemetrySnapshot& snap, Color4 base) noexcept {
+        double thresh = snap.health.air ? 162.0 : 106.0;
+        float heat = std::clamp(static_cast<float>((snap.health.headC - thresh) / 48.0), 0.0f, 1.0f);
+        if (snap.health.failure == MechanicalHealth::Failure::Seized) heat = 1.0f;
+        if (heat <= 0.001f) return base;
+        float k = 0.58f * heat;
+        return {
+            std::min(1.0f, base.r + (0.96f - base.r) * k),
+            base.g + (0.24f - base.g) * k,
+            base.b + (0.10f - base.b) * k,
+            base.a
+        };
+    }
+
+    static void drawClutchThermalCue(R& r, float cx, float cy, float halfW, float halfH, const TelemetrySnapshot& snap) {
+        const auto& h = snap.health;
+        if (!h.burned && h.clutchC <= 215.0) return;
+        float heat = h.burned ? 1.0f : std::clamp(static_cast<float>((h.clutchC - 215.0) / 180.0), 0.0f, 1.0f);
+        r.addRect(cx - halfW - 14.0f, cy - halfH - 12.0f, (halfW + 14.0f) * 2.0f, (halfH + 12.0f) * 2.0f,
+                  { 1.0f, 0.28f - 0.16f * heat, 0.08f, 0.35f + 0.42f * heat }, MatMode::SOFT_BLOOM);
+        r.addRectOutline(cx - halfW - 2.0f, cy - halfH - 2.0f, (halfW + 2.0f) * 2.0f, (halfH + 2.0f) * 2.0f,
+                         2.0f, { 1.0f, 0.32f, 0.14f, 0.95f });
+        char cLbl[32];
+        if (h.burned) std::snprintf(cLbl, sizeof(cLbl), "CLUTCH BURNED %.0fC", h.clutchC);
+        else          std::snprintf(cLbl, sizeof(cLbl), "CLUTCH HOT %.0fC", h.clutchC);
+        float bw = static_cast<float>(std::strlen(cLbl)) * 6.0f + 12.0f;
+        r.addRect(cx - bw * 0.5f, cy - halfH - 18.0f, bw, 14.0f, { 0.18f, 0.05f, 0.04f, 0.92f });
+        r.addRectOutline(cx - bw * 0.5f, cy - halfH - 18.0f, bw, 14.0f, 1.0f, { 1.0f, 0.34f, 0.16f, 0.95f });
+        r.addTextCentered(cx, cy - halfH - 16.0f, cLbl, 0.72f, { 1.0f, 0.52f, 0.26f, 1.0f });
+    }
+
+    static void drawBrokenRodSegment(R& r, float x0, float y0, float x1, float y1, float thick) {
+        float mx = 0.5f * (x0 + x1), my = 0.5f * (y0 + y1);
+        float dx = x1 - x0, dy = y1 - y0;
+        float len = std::max(1.0f, std::sqrt(dx * dx + dy * dy));
+        float ux = dx / len, uy = dy / len;
+        float gap = std::min(12.0f, len * 0.18f);
+        float bx0 = mx - ux * gap, by0 = my - uy * gap;
+        float bx1 = mx + ux * gap + (-uy) * 5.0f, by1 = my + uy * gap + ux * 5.0f;
+        r.addLine(x0, y0, bx0, by0, thick * 1.4f, { 0.88f, 0.30f, 0.22f, 1.0f });
+        r.addLine(bx1, by1, x1, y1, thick * 1.4f, { 0.88f, 0.30f, 0.22f, 1.0f });
+        r.addLine(mx - 10.0f, my - 10.0f, mx + 10.0f, my + 10.0f, 2.8f, { 1.0f, 0.20f, 0.16f, 1.0f });
+        r.addLine(mx + 10.0f, my - 10.0f, mx - 10.0f, my + 10.0f, 2.8f, { 1.0f, 0.20f, 0.16f, 1.0f });
+    }
+
+    static void drawCutawayFaultOverlay(R& r, UiRect stage, float fx, float fy, const TelemetrySnapshot& snap) {
+        const auto& h = snap.health;
+        using Failure = MechanicalHealth::Failure;
+        if (!h.locked()) return;
+        const char* title = "ENGINE LOCKED";
+        if (h.failure == Failure::Rod)         title = "CONROD / VALVE IMPACT - LOCKED";
+        else if (h.failure == Failure::Timing) title = "TIMING DRIVE FAILURE - LOCKED";
+        else if (h.failure == Failure::Seized) title = "THERMAL PISTON SEIZURE - LOCKED";
+        else if (h.failure == Failure::Piston) title = "PISTON DETONATION FAILURE - LOCKED";
+
+        r.addRect(fx - 36.0f, fy - 36.0f, 72.0f, 72.0f, { 1.0f, 0.16f, 0.12f, 0.38f }, MatMode::SOFT_BLOOM);
+        r.addLine(fx - 16.0f, fy - 16.0f, fx + 16.0f, fy + 16.0f, 3.6f, { 1.0f, 0.22f, 0.18f, 1.0f });
+        r.addLine(fx + 16.0f, fy - 16.0f, fx - 16.0f, fy + 16.0f, 3.6f, { 1.0f, 0.22f, 0.18f, 1.0f });
+        r.addCircle(fx, fy, 20.0f, { 1.0f, 0.22f, 0.18f, 0.20f }, 24);
+
+        float bw = std::min(stage.w - 32.0f, static_cast<float>(std::strlen(title)) * 7.4f + 26.0f);
+        float bx = stage.x + (stage.w - bw) * 0.5f;
+        float by = stage.y + 24.0f;
+        r.addRect(bx, by, bw, 24.0f, { 0.24f, 0.05f, 0.05f, 0.94f });
+        r.addRectOutline(bx, by, bw, 24.0f, 1.8f, { 1.0f, 0.24f, 0.18f, 1.0f });
+        r.addTextCentered(bx + bw * 0.5f, by + 6.0f, title, 0.92f, { 1.0f, 0.86f, 0.82f, 1.0f });
+    }
+
     static inline Color4 tintDepth(Color4 c, float k) noexcept {
         k = std::clamp(k, 0.2f, 1.15f);
         if (k <= 1.0f) {
@@ -561,11 +629,13 @@ public:
         float sleeveInOff = rodPx - crankRadPx - pxPerM * 0.024f;
         float headThick = pxPerM * 0.056f;
 
+        Color4 blkCol = thermalMetalTint(snap, COL_BLOCK);
+        Color4 headCol = thermalMetalTint(snap, COL_HEAD);
         for (int side = 0; side < 2; ++side) {
             float dir = (side == 0) ? -1.0f : +1.0f;
             float bMinX = std::min(cx + dir * sleeveInOff, cx + dir * (headOff + headThick));
             float bW = std::abs((headOff + headThick) - sleeveInOff);
-            r.addRect(bMinX, engTopY + 2.0f, bW, engH - 4.0f, COL_BLOCK, MatMode::CAST_ALUMINUM);
+            r.addRect(bMinX, engTopY + 2.0f, bW, engH - 4.0f, blkCol, MatMode::CAST_ALUMINUM);
             r.addRectOutline(bMinX, engTopY + 2.0f, bW, engH - 4.0f, 1.0f, COL_OUTLINE);
         }
 
@@ -575,7 +645,7 @@ public:
 
         // Central Boxer Split Crankcase Silhouette
         float ccX = cx - crankCaseW * 0.58f, ccW = crankCaseW * 1.16f;
-        r.addRect(ccX - 3.0f, engTopY - 5.0f, ccW + 6.0f, engH + 10.0f, COL_HEAD, MatMode::CAST_ALUMINUM);
+        r.addRect(ccX - 3.0f, engTopY - 5.0f, ccW + 6.0f, engH + 10.0f, headCol, MatMode::CAST_ALUMINUM);
         r.addRectOutline(ccX - 3.0f, engTopY - 5.0f, ccW + 6.0f, engH + 10.0f, 1.0f, COL_OUTLINE);
         r.addRect(ccX + 6.0f, engTopY, ccW - 12.0f, engH, COL_CAVITY);
 
@@ -653,7 +723,10 @@ public:
 
                 float pistLen = pxPerM * 0.044f;
                 float wristX = crownX - dir * (pistLen * 0.65f);
-                drawSideConrod(r, pinX, cy, wristX, cy, rodThick, rodDepth, side == 1);
+                if (ci == 0 && snap.health.failure == MechanicalHealth::Failure::Rod)
+                    drawBrokenRodSegment(r, pinX, cy, wristX, cy, rodThick);
+                else
+                    drawSideConrod(r, pinX, cy, wristX, cy, rodThick, rodDepth, side == 1);
                 drawSilhouettePiston(r, crownX, cy, -dir, 0.0f, borePx, pistLen, false, true, flameInt);
 
                 // Spark Plug + Color-Coded Valves
@@ -687,6 +760,8 @@ public:
             }
         }
 
+        drawClutchThermalCue(r, cx, engTopY + engH + 9.0f, 42.0f, 7.0f, snap);
+        drawCutawayFaultOverlay(r, stage, cx - tdcOff * 0.55f, engTopY + pairPitch * 0.5f - 11.0f, snap);
         drawExhaustHeaderNetwork(r, { stage.x, engTopY + engH + 16.0f, stage.w, (stage.y + stage.h) - (engTopY + engH + 16.0f) }, snap, cfg);
     }
 
@@ -709,8 +784,9 @@ public:
 
         char topInfo[160];
         std::snprintf(topInfo, sizeof(topInfo),
-                      "FIRING %s  |  IHI 2.38L TWIN-SCREW  |  BOOST: %+.2f BAR (%+.1f PSI)  |  ROTOR: %.1fK RPM",
-                      cfg.firingOrderStr, snap.turboBoostBar, snap.turboBoostBar * 14.5038, snap.turboRpm * 0.001);
+                      "FIRING %s  |  %s  |  BOOST: %+.2f BAR (%+.1f PSI)  |  ROTOR: %.1fK RPM",
+                      cfg.firingOrderStr, snap.highBoostMode ? "IHI 2.70L REDEYE" : "IHI 2.38L TWIN-SCREW",
+                      snap.turboBoostBar, snap.turboBoostBar * 14.5038, snap.turboRpm * 0.001);
         r.addTextCentered(stage.x + stage.w * 0.5f, stage.y + 3.0f, topInfo, 0.88f, accent);
 
         float pairPitch = engH / 4.0f;
@@ -726,11 +802,13 @@ public:
         float headThick = pxPerM * 0.050f;
 
         // Twin Cast-Iron/Aluminum V8 Cylinder Banks
+        Color4 blkCol = thermalMetalTint(snap, COL_BLOCK);
+        Color4 headCol = thermalMetalTint(snap, COL_HEAD);
         for (int side = 0; side < 2; ++side) {
             float dir = (side == 0) ? -1.0f : +1.0f;
             float bMinX = std::min(cx + dir * sleeveInOff, cx + dir * (headOff + headThick));
             float bW = std::abs((headOff + headThick) - sleeveInOff);
-            r.addRect(bMinX, engTopY + 2.0f, bW, engH - 4.0f, COL_BLOCK, MatMode::CAST_ALUMINUM);
+            r.addRect(bMinX, engTopY + 2.0f, bW, engH - 4.0f, blkCol, MatMode::CAST_ALUMINUM);
             r.addRectOutline(bMinX, engTopY + 2.0f, bW, engH - 4.0f, 1.0f, COL_OUTLINE);
         }
 
@@ -740,7 +818,7 @@ public:
 
         // Central Cross-Plane V8 Deep-Skirt Crankcase
         float ccX = cx - crankCaseW * 0.56f, ccW = crankCaseW * 1.12f;
-        r.addRect(ccX - 3.0f, engTopY - 5.0f, ccW + 6.0f, engH + 10.0f, COL_HEAD, MatMode::CAST_ALUMINUM);
+        r.addRect(ccX - 3.0f, engTopY - 5.0f, ccW + 6.0f, engH + 10.0f, headCol, MatMode::CAST_ALUMINUM);
         r.addRectOutline(ccX - 3.0f, engTopY - 5.0f, ccW + 6.0f, engH + 10.0f, 1.0f, COL_OUTLINE);
         r.addRect(ccX + 6.0f, engTopY, ccW - 12.0f, engH, COL_CAVITY);
 
@@ -819,7 +897,10 @@ public:
 
                 float pistLen = pxPerM * 0.044f;
                 float wristX = crownX - dir * (pistLen * 0.65f);
-                drawSideConrod(r, pinX, cy, wristX, cy, rodThick, rodDepth, side == 1);
+                if (ci == 0 && snap.health.failure == MechanicalHealth::Failure::Rod)
+                    drawBrokenRodSegment(r, pinX, cy, wristX, cy, rodThick);
+                else
+                    drawSideConrod(r, pinX, cy, wristX, cy, rodThick, rodDepth, side == 1);
                 drawSilhouettePiston(r, crownX, cy, -dir, 0.0f, borePx, pistLen, true, false, flameInt);
 
                 drawSparkPlug(r, headX - dir * 1.0f, cy, headX + dir * (headThick * 0.86f), cy, 0.68f, cv.sparkFiring, animTime);
@@ -853,53 +934,67 @@ public:
         r.addTextCentered(scR.x + scR.w * 0.5f, scR.y + 8.0f, snap.highBoostMode ? "IHI 2.7L REDEYE SC" : "IHI 2.38L TWIN-SCREW", 0.90f, accent);
 
         // Straight belt drive link from crank snout -> upper supercharger pulley!
+        // Responsive layout: side-by-side pulley + rotors at 720p, stacked at 1080p+ -> ZERO overlap!
+        bool compactSc = (scR.h < 255.0f);
         float sCx = scR.x + scR.w * 0.50f;
-        float pulY = scR.y + 52.0f;
-        float pulR = snap.highBoostMode ? 18.0f : 21.0f;
-        r.addLine(cx + 22.0f, engTopY - 10.0f, sCx - pulR * 0.4f, pulY - pulR * 0.7f, 2.8f, { 0.32f, 0.36f, 0.44f, 0.95f });
-        r.addLine(cx + 22.0f, engTopY - 4.0f,  sCx - pulR * 0.4f, pulY + pulR * 0.7f, 2.8f, { 0.32f, 0.36f, 0.44f, 0.95f });
-        drawCamGear(r, sCx, pulY, pulR, static_cast<float>(snap.turboAngleRad), accent);
-        r.addTextCentered(sCx, pulY + pulR + 6.0f, snap.highBoostMode ? "2.85 IN PULLEY (2.74:1)" : "3.35 IN PULLEY (2.44:1)", 0.72f, { 0.72f, 0.78f, 0.88f, 1.0f });
+        float pulR = compactSc ? (snap.highBoostMode ? 11.0f : 13.0f) : (snap.highBoostMode ? 18.0f : 21.0f);
+        float pulX = compactSc ? (scR.x + scR.w * 0.22f) : sCx;
+        float pulY = scR.y + (compactSc ? 46.0f : 52.0f);
+        if (!snap.health.snapped) {
+            r.addLine(cx + 22.0f, engTopY - 10.0f, pulX - pulR * 0.4f, pulY - pulR * 0.7f, 2.6f, { 0.32f, 0.36f, 0.44f, 0.95f });
+            r.addLine(cx + 22.0f, engTopY - 4.0f,  pulX - pulR * 0.4f, pulY + pulR * 0.7f, 2.6f, { 0.32f, 0.36f, 0.44f, 0.95f });
+        }
+        drawCamGear(r, pulX, pulY, pulR, static_cast<float>(snap.turboAngleRad), accent);
+        r.addTextCentered(pulX, pulY + pulR + 4.0f, snap.health.snapped ? "BELT BROKEN" : snap.highBoostMode ? "2.66:1" : "2.36:1", compactSc ? 0.64f : 0.72f, { 0.72f, 0.78f, 0.88f, 1.0f });
 
         // Twin Interlocking 3-Lobe Male & 5-Lobe Female Helical Screw Rotors inside Billet Case!
-        float rotY = scR.y + scR.h * 0.47f;
-        float rotR = std::min(scR.w * 0.22f, scR.h * 0.145f);
+        float rotR = compactSc ? std::min(scR.w * 0.12f, 15.0f) : std::min(scR.w * 0.22f, scR.h * 0.145f);
+        float rotX = compactSc ? (scR.x + scR.w * 0.68f) : sCx;
+        float rotY = compactSc ? (scR.y + 52.0f) : (scR.y + scR.h * 0.47f);
         float sep  = rotR * 1.48f;
-        r.addRect(sCx - sep * 0.5f - rotR - 10.0f, rotY - rotR - 10.0f, sep + rotR * 2.0f + 20.0f, rotR * 2.0f + 20.0f, COL_HEAD, MatMode::CAST_ALUMINUM);
-        r.addRectOutline(sCx - sep * 0.5f - rotR - 10.0f, rotY - rotR - 10.0f, sep + rotR * 2.0f + 20.0f, rotR * 2.0f + 20.0f, 1.2f, COL_OUTLINE);
-        r.addCircle(sCx - sep * 0.5f, rotY, rotR + 3.0f, COL_CAVITY, 32);
-        r.addCircle(sCx + sep * 0.5f, rotY, rotR + 3.0f, COL_CAVITY, 32);
+        float casePad = compactSc ? 5.0f : 10.0f;
+        r.addRect(rotX - sep * 0.5f - rotR - casePad, rotY - rotR - casePad, sep + rotR * 2.0f + casePad * 2.0f, rotR * 2.0f + casePad * 2.0f, COL_HEAD, MatMode::CAST_ALUMINUM);
+        r.addRectOutline(rotX - sep * 0.5f - rotR - casePad, rotY - rotR - casePad, sep + rotR * 2.0f + casePad * 2.0f, rotR * 2.0f + casePad * 2.0f, 1.2f, COL_OUTLINE);
+        r.addCircle(rotX - sep * 0.5f, rotY, rotR + 2.5f, COL_CAVITY, 32);
+        r.addCircle(rotX + sep * 0.5f, rotY, rotR + 2.5f, COL_CAVITY, 32);
         // Counter-rotating exact 3:5 gear mesh speed ratio!
         float mAng = static_cast<float>(snap.turboAngleRad);
         float fAng = -mAng * (3.0f / 5.0f) + 0.314f;
-        drawTwinScrewRotor(r, sCx - sep * 0.5f, rotY, rotR, mAng, 3, { 0.84f, 0.88f, 0.94f, 1.0f });
-        drawTwinScrewRotor(r, sCx + sep * 0.5f, rotY, rotR, fAng, 5, accent);
-        r.addTextCentered(sCx, rotY + rotR + 14.0f, "3-LOBE MALE  /  5-LOBE FEMALE", 0.70f, { 0.68f, 0.76f, 0.86f, 1.0f });
+        drawTwinScrewRotor(r, rotX - sep * 0.5f, rotY, rotR, mAng, 3, { 0.84f, 0.88f, 0.94f, 1.0f });
+        drawTwinScrewRotor(r, rotX + sep * 0.5f, rotY, rotR, fAng, 5, accent);
+        if (!compactSc) {
+            r.addTextCentered(sCx, rotY + rotR + 14.0f, "3-LOBE MALE  /  5-LOBE FEMALE", 0.70f, { 0.68f, 0.76f, 0.86f, 1.0f });
+        }
 
         // Live Electronic Bypass Valve Indicator + Dual Water-to-Air Intercooler Bricks + Boost Bar
-        float bypY = scR.y + scR.h - 94.0f;
+        float bypH = compactSc ? 14.0f : 20.0f;
+        float icH  = compactSc ? 13.0f : 18.0f;
+        float barH = compactSc ? 10.0f : 13.0f;
+        float bypY = scR.y + scR.h - (compactSc ? 62.0f : 94.0f);
         float bw = scR.w - 22.0f;
         bool bypClosed = (snap.scBypassOpen < 0.35f);
-        r.addRect(scR.x + 11.0f, bypY, bw, 20.0f, COL_CAVITY);
-        r.addRect(scR.x + 11.0f, bypY, bw * (1.0f - snap.scBypassOpen), 20.0f, bypClosed ? Color4{ 0.96f, 0.36f, 0.18f, 0.55f } : Color4{ 0.28f, 0.72f, 0.96f, 0.35f });
-        r.addRectOutline(scR.x + 11.0f, bypY, bw, 20.0f, 1.0f, COL_OUTLINE);
-        r.addTextCentered(sCx, bypY + 5.0f, bypClosed ? "BYPASS VALVE: CLOSED (BOOST)" : "BYPASS VALVE: OPEN (IDLE)", 0.72f, COL_PISTON);
+        r.addRect(scR.x + 11.0f, bypY, bw, bypH, COL_CAVITY);
+        r.addRect(scR.x + 11.0f, bypY, bw * (1.0f - snap.scBypassOpen), bypH, bypClosed ? Color4{ 0.96f, 0.36f, 0.18f, 0.55f } : Color4{ 0.28f, 0.72f, 0.96f, 0.35f });
+        r.addRectOutline(scR.x + 11.0f, bypY, bw, bypH, 1.0f, COL_OUTLINE);
+        r.addTextCentered(sCx, bypY + (compactSc ? 2.5f : 5.0f), bypClosed ? "BYPASS: CLOSED (BOOST)" : "BYPASS: OPEN (IDLE)", compactSc ? 0.64f : 0.72f, COL_PISTON);
 
-        float icY = bypY + 26.0f;
-        r.addRect(scR.x + 11.0f, icY, bw, 18.0f, { 0.38f, 0.44f, 0.54f, 1.0f }, MatMode::COOLANT_JACKET);
-        r.addRectOutline(scR.x + 11.0f, icY, bw, 18.0f, 1.0f, COL_OUTLINE);
-        r.addRect(sCx - 58.0f, icY + 3.0f, 116.0f, 12.0f, { 0.055f, 0.063f, 0.071f, 0.86f });
-        r.addTextCentered(sCx, icY + 4.0f, "AIR-TO-WATER IC", 0.72f, COL_PISTON);
+        float icY = bypY + bypH + (compactSc ? 3.0f : 6.0f);
+        r.addRect(scR.x + 11.0f, icY, bw, icH, { 0.38f, 0.44f, 0.54f, 1.0f }, MatMode::COOLANT_JACKET);
+        r.addRectOutline(scR.x + 11.0f, icY, bw, icH, 1.0f, COL_OUTLINE);
+        r.addRect(sCx - 54.0f, icY + 2.0f, 108.0f, icH - 4.0f, { 0.055f, 0.063f, 0.071f, 0.86f });
+        r.addTextCentered(sCx, icY + (compactSc ? 2.0f : 4.0f), "AIR-TO-WATER IC", compactSc ? 0.64f : 0.72f, COL_PISTON);
 
-        float barY = icY + 24.0f;
+        float barY = icY + icH + (compactSc ? 3.0f : 6.0f);
         float boostFrac = std::clamp(static_cast<float>(snap.turboBoostBar / 1.15), 0.0f, 1.0f);
-        r.addRect(scR.x + 11.0f, barY, bw, 13.0f, COL_CAVITY);
-        r.addRect(scR.x + 11.0f, barY, bw * boostFrac, 13.0f, accent);
-        r.addRectOutline(scR.x + 11.0f, barY, bw, 13.0f, 1.0f, COL_OUTLINE);
+        r.addRect(scR.x + 11.0f, barY, bw, barH, COL_CAVITY);
+        r.addRect(scR.x + 11.0f, barY, bw * boostFrac, barH, accent);
+        r.addRectOutline(scR.x + 11.0f, barY, bw, barH, 1.0f, COL_OUTLINE);
         char bTxt[48];
         std::snprintf(bTxt, sizeof(bTxt), "BOOST: %+.2f BAR (+%.1f PSI)", snap.turboBoostBar, snap.turboBoostBar * 14.5038);
-        r.addTextCentered(sCx, barY + 17.0f, bTxt, 0.78f, COL_EXHAUST);
+        r.addTextCentered(sCx, barY + barH + 3.0f, bTxt, compactSc ? 0.68f : 0.78f, COL_EXHAUST);
 
+        drawClutchThermalCue(r, cx, engTopY + engH + 9.0f, 44.0f, 7.0f, snap);
+        drawCutawayFaultOverlay(r, stage, cx - tdcOff * 0.55f, engTopY + pairPitch * 0.5f - 8.0f, snap);
         drawExhaustHeaderNetwork(r, { stage.x, engTopY + engH + 16.0f, stage.w, (stage.y + stage.h) - (engTopY + engH + 16.0f) }, snap, cfg);
     }
 
@@ -956,12 +1051,14 @@ public:
         float sleeveBot = crankY - (rodPx - crankRadPx - pxPerM * 0.022f);
         float sumpBot = crankY + crankRadPx * 1.56f;
 
-        // 1. Clean Matte Crankcase, Sump, Block & DOHC Head Silhouettes
-        r.addRect(blkL, sleeveBot - 2.0f, blkW, sumpBot - sleeveBot + 6.0f, COL_BLOCK, MatMode::CAST_ALUMINUM);
+        // 1. Clean Matte Crankcase, Sump, Block & DOHC Head Silhouettes (with live thermal tint!)
+        Color4 blkCol = thermalMetalTint(snap, COL_BLOCK);
+        Color4 headCol = thermalMetalTint(snap, COL_HEAD);
+        r.addRect(blkL, sleeveBot - 2.0f, blkW, sumpBot - sleeveBot + 6.0f, blkCol, MatMode::CAST_ALUMINUM);
         r.addRectOutline(blkL, sleeveBot - 2.0f, blkW, sumpBot - sleeveBot + 6.0f, 1.0f, COL_OUTLINE);
         r.addRect(blkL + 7.0f, sleeveBot + 2.0f, blkW - 14.0f, sumpBot - sleeveBot - 6.0f, COL_CAVITY);
 
-        r.addRect(blkL + 2.0f, headY - 1.0f, blkW - 4.0f, sleeveBot - headY + 2.0f, COL_BLOCK, MatMode::CAST_ALUMINUM);
+        r.addRect(blkL + 2.0f, headY - 1.0f, blkW - 4.0f, sleeveBot - headY + 2.0f, blkCol, MatMode::CAST_ALUMINUM);
         r.addRectOutline(blkL + 2.0f, headY - 1.0f, blkW - 4.0f, sleeveBot - headY + 2.0f, 1.0f, COL_OUTLINE);
 
         // Signature Air-Cooled Horizontal Fin Stack on Royal Enfield 650 & Hero Splendor 97.2cc Cylinder Barrels!
@@ -977,27 +1074,33 @@ public:
             }
         }
 
-        r.addRect(blkL, camCoverTopY, blkW, headY - camCoverTopY, COL_HEAD, MatMode::CAST_ALUMINUM);
+        r.addRect(blkL, camCoverTopY, blkW, headY - camCoverTopY, headCol, MatMode::CAST_ALUMINUM);
         r.addRectOutline(blkL, camCoverTopY, blkW, headY - camCoverTopY, 1.0f, COL_OUTLINE);
         r.addRect(blkL + 8.0f, camCoverTopY + 9.0f, blkW - 16.0f, (headY - camCoverTopY) - 13.0f, COL_BG);
         r.addRect(blkL + 1.0f, camCoverTopY + 1.0f, blkW - 2.0f, 5.0f, accent);
 
-        // 2. Left-Side Timing Sprockets & Belt Silhouette
+        // 2. Left-Side Timing Sprockets & Belt Silhouette (broken cue on Timing failure!)
         float gearX = blkL - (isAirCooled ? 36.0f : 28.0f);
         float camGearY = camCoverTopY + (headY - camCoverTopY) * 0.45f;
-        r.addLine(gearX - 15.0f, camGearY, gearX - 10.0f, crankY, 3.5f, { 0.28f, 0.32f, 0.38f, 1.0f });
-        r.addLine(gearX + 15.0f, camGearY, gearX + 10.0f, crankY, 3.5f, { 0.28f, 0.32f, 0.38f, 1.0f });
+        if (snap.health.failure != MechanicalHealth::Failure::Timing) {
+            r.addLine(gearX - 15.0f, camGearY, gearX - 10.0f, crankY, 3.5f, { 0.28f, 0.32f, 0.38f, 1.0f });
+            r.addLine(gearX + 15.0f, camGearY, gearX + 10.0f, crankY, 3.5f, { 0.28f, 0.32f, 0.38f, 1.0f });
+        } else {
+            r.addLine(gearX - 12.0f, (camGearY + crankY) * 0.5f - 10.0f, gearX + 12.0f, (camGearY + crankY) * 0.5f + 10.0f, 3.0f, { 1.0f, 0.22f, 0.16f, 1.0f });
+            r.addLine(gearX + 12.0f, (camGearY + crankY) * 0.5f - 10.0f, gearX - 12.0f, (camGearY + crankY) * 0.5f + 10.0f, 3.0f, { 1.0f, 0.22f, 0.16f, 1.0f });
+        }
         drawCamGear(r, gearX, crankY, 14.5f, static_cast<float>(snap.crankAngleRad), COL_CRANK_MAIN);
         drawCamGear(r, gearX, camGearY, 20.0f, static_cast<float>(snap.crankAngleRad * 0.5), accent);
 
         if (!cfg.hasTurbo) {
             float rx = blkL + blkW;
             float clCx = rx + 36.0f, clCy = crankY;
-            r.addRect(rx - 1.0f, crankY - 24.0f, 38.0f, 48.0f, COL_BLOCK, MatMode::CAST_ALUMINUM);
-            r.addCircle(clCx, clCy, 31.0f, COL_HEAD, 36);
+            r.addRect(rx - 1.0f, crankY - 24.0f, 38.0f, 48.0f, blkCol, MatMode::CAST_ALUMINUM);
+            r.addCircle(clCx, clCy, 31.0f, headCol, 36);
             r.addCircle(clCx, clCy, 25.5f, COL_CAVITY, 32);
             r.addRect(blkL + blkW - 4.0f, crankY - 5.0f, 40.0f, 10.0f, COL_CRANK_MAIN);
             drawCamGear(r, clCx, clCy, 21.0f, -static_cast<float>(snap.crankAngleRad * 0.62), COL_ROD_A);
+            drawClutchThermalCue(r, clCx, clCy, 28.0f, 28.0f, snap);
             const char* rightLbl = (cfg.id == EngineId::MarutiSwift_K12N) ? "5-SPD FLYWHEEL"
                                  : (cfg.id == EngineId::RoyalEnfield_650) ? "6-SPD WET CLUTCH"
                                  : (cfg.id == EngineId::HeroSplendor_100) ? "4-SPD WET CLUTCH" : "6-SPD CLUTCH";
@@ -1100,7 +1203,10 @@ public:
 
             float pistLen = std::min(pxPerM * 0.044f, borePx * 0.54f);
             float wristY = crownY + pistLen * 0.65f;
-            drawSideConrod(r, cx, pinY, cx, wristY, rodThick, rodDepth, (i & 1) != 0);
+            if (i == 0 && snap.health.failure == MechanicalHealth::Failure::Rod)
+                drawBrokenRodSegment(r, cx, pinY, cx, wristY, rodThick);
+            else
+                drawSideConrod(r, cx, pinY, cx, wristY, rodThick, rodDepth, (i & 1) != 0);
             drawSilhouettePiston(r, cx, crownY, 0.0f, 1.0f, borePx, pistLen, cfg.hasTurbo, !cfg.hasTurbo, flameInt);
 
             char lbl[24]; std::snprintf(lbl, sizeof(lbl), "#%d %.0fb", cfg.cylNumber[i], cv.pressureBar);
@@ -1135,7 +1241,7 @@ public:
                           tcx + scrollSize * 0.35f, tcy[t] + scrollSize * 0.18f, 1.8f, COL_OUTLINE);
                 r.addRect(tcx + scrollSize * 0.30f, tcy[t] - scrollSize * 0.38f, 10.0f, 13.0f, COL_EXHAUST);
 
-                float ang = static_cast<float>(snap.turboAngleRad * (t == 0 ? 1.0 : -0.94));
+                float ang = static_cast<float>(t == 0 ? snap.turboAngleRad : -snap.secondShaftAngle);
                 r.addRect(tcx - scrollSize * 0.5f, tcy[t] - scrollSize * 0.5f, scrollSize, scrollSize,
                           { hotGlow, speedBlur, static_cast<float>(t), 1.0f },
                           MatMode::TURBO_SNAIL, ang, -1.0f, -1.0f, 1.0f, 1.0f);
@@ -1168,6 +1274,10 @@ public:
             }
         }
 
+        if (cfg.hasTurbo) {
+            drawClutchThermalCue(r, blkL + blkW - 14.0f, crankY, 16.0f, 20.0f, snap);
+        }
+        drawCutawayFaultOverlay(r, stage, blkStartX + pitch * 0.5f, (headY + crankY) * 0.5f, snap);
         drawExhaustHeaderNetwork(r, { stage.x, topY + engH + 16.0f, stage.w, (stage.y + stage.h) - (topY + engH + 16.0f) }, snap, cfg);
     }
 
@@ -1180,10 +1290,10 @@ public:
         r.addRectOutline(rect.x, rect.y, rect.w, rect.h, 1.0f, COL_OUTLINE);
 
         float cx = rect.x + rect.w * 0.5f;
-        float kneeY = rect.y + rect.h * 0.30f;
-        float collY = rect.y + rect.h * 0.50f;
-        float mufY  = rect.y + rect.h * 0.74f;
-        float tipY  = rect.y + rect.h * 0.95f;
+        float kneeY = rect.y + rect.h * 0.26f;
+        float collY = rect.y + rect.h * 0.44f;
+        float mufY  = rect.y + rect.h * 0.63f;
+        float tipY  = rect.y + rect.h * 0.83f;
 
         if (!cfg.dualBankExhaust) {
             // True Single-Pipe Straight Commuter Exhaust (Header -> Catalyst Midpipe -> Chrome Silencer -> Single Tip!)
@@ -1441,7 +1551,10 @@ public:
             float pinY = cy + crankRadPx * static_cast<float>(std::sin(th));
             float pistLen = pxPerM * 0.050f;
             float wristX = crownX - dir * (pistLen * 0.65f);
-            drawEndOnConrod(r, pinX, pinY, wristX, cy, pxPerM * 0.0112f, side == 1);
+            if (ci == 0 && snap.health.failure == MechanicalHealth::Failure::Rod)
+                drawBrokenRodSegment(r, pinX, pinY, wristX, cy, pxPerM * 0.0112f);
+            else
+                drawEndOnConrod(r, pinX, pinY, wristX, cy, pxPerM * 0.0112f, side == 1);
             drawSilhouettePiston(r, crownX, cy, -dir, 0.0f, borePx, pistLen, false, true, flameInt);
 
             drawSparkPlug(r, headX - dir * 2.0f, cy, headX + dir * (headW * 0.90f), cy, 1.15f, cv.sparkFiring, animTime);
@@ -1472,6 +1585,7 @@ public:
         r.addCircle(cx, cy, 16.0f, COL_BG, 24);
         r.addCircle(cx, cy, 13.5f, COL_CRANK_MAIN, 24);
         r.addCircle(cx, cy, 5.2f, COL_BG, 14);
+        drawCutawayFaultOverlay(r, stage, cx - rodPx * 0.5f, cy, snap);
         r.addTextCentered(cx, stage.y + stage.h - 18.0f, "TRUE 180-DEGREE BOXER OPPOSITION: 0.000 N HORIZONTAL SHAKING FORCE", 0.92f, accent);
     }
 
@@ -1496,10 +1610,12 @@ public:
         float headH = std::min(pxPerM * 0.106f, borePx * 1.25f);
         bool isAirCooled = (cfg.layout == EngineLayout::ParallelTwin270 || cfg.layout == EngineLayout::SingleCyl);
 
-        r.addRect(cx - borePx * 0.74f, headY, borePx * 1.48f, crankY - headY, COL_BLOCK, MatMode::CAST_ALUMINUM);
+        Color4 blkCol = thermalMetalTint(snap, COL_BLOCK);
+        Color4 headCol = thermalMetalTint(snap, COL_HEAD);
+        r.addRect(cx - borePx * 0.74f, headY, borePx * 1.48f, crankY - headY, blkCol, MatMode::CAST_ALUMINUM);
         r.addRectOutline(cx - borePx * 0.74f, headY, borePx * 1.48f, crankY - headY, 1.0f, COL_OUTLINE);
         r.addRect(cx - borePx * 0.50f, sleeveBot - 4.0f, borePx * 1.00f, crankY - sleeveBot + 4.0f, COL_CAVITY);
-        r.addCircle(cx, crankY, crankRadPx * 1.72f, COL_HEAD, 48);
+        r.addCircle(cx, crankY, crankRadPx * 1.72f, headCol, 48);
         r.addCircle(cx, crankY, crankRadPx * 1.44f, COL_CAVITY, 48);
 
         if (!isAirCooled) {
@@ -1512,7 +1628,7 @@ public:
                 r.addRect(cx + borePx * 0.74f, fy - 2.0f, borePx * 0.22f, 4.0f, COL_CRANK_MAIN);
             }
         }
-        r.addRect(cx - borePx * 0.86f, headY - headH, borePx * 1.72f, headH, COL_HEAD, MatMode::CAST_ALUMINUM);
+        r.addRect(cx - borePx * 0.86f, headY - headH, borePx * 1.72f, headH, headCol, MatMode::CAST_ALUMINUM);
         r.addRectOutline(cx - borePx * 0.86f, headY - headH, borePx * 1.72f, headH, 1.0f, COL_OUTLINE);
         r.addRect(cx - borePx * 0.72f, headY - headH + 10.0f, borePx * 1.44f, headH - 18.0f, COL_BG);
         r.addRect(cx - borePx * 0.86f, headY - headH, borePx * 1.72f, 6.0f, accent);
@@ -1582,11 +1698,15 @@ public:
         float pinY = crankY - crankRadPx * static_cast<float>(std::cos(th));
         float pistLen = std::min(pxPerM * 0.050f, borePx * 0.58f);
         float wristY = crownY + pistLen * 0.65f;
-        drawEndOnConrod(r, pinX, pinY, cx, wristY, std::min(pxPerM * 0.0112f, borePx * 0.135f), false);
+        if (snap.health.failure == MechanicalHealth::Failure::Rod)
+            drawBrokenRodSegment(r, pinX, pinY, cx, wristY, std::min(pxPerM * 0.0112f, borePx * 0.135f));
+        else
+            drawEndOnConrod(r, pinX, pinY, cx, wristY, std::min(pxPerM * 0.0112f, borePx * 0.135f), false);
         drawSilhouettePiston(r, cx, crownY, 0.0f, 1.0f, borePx, pistLen, cfg.hasTurbo, !cfg.hasTurbo, flameInt);
         r.addCircle(cx, crankY, 16.0f, COL_BG, 24);
         r.addCircle(cx, crankY, 13.5f, COL_CRANK_MAIN, 24);
         r.addCircle(cx, crankY, 5.2f, COL_BG, 14);
+        drawCutawayFaultOverlay(r, stage, cx, (headY + crankY) * 0.5f, snap);
 
         // Overhead Spark Plug + Rotating Egg Cams + Circular Roller Followers + Tulip Valves!
         drawSparkPlug(r, cx, headY + 4.0f, cx, headY - headH * 0.90f, 1.15f, cv.sparkFiring, animTime);
@@ -1630,8 +1750,10 @@ public:
         float rodPx = static_cast<float>(cfg.conrodLength) * pxPerM;
         float crankRadPx = static_cast<float>(cfg.crankRadius) * pxPerM;
 
-        // Deep V8 Cast-Iron Crankcase Saddle
-        r.addCircle(cx, cy, crankRadPx * 1.92f, COL_HEAD, 48);
+        // Deep V8 Cast-Iron Crankcase Saddle (with live thermal tint!)
+        Color4 blkCol = thermalMetalTint(snap, COL_BLOCK);
+        Color4 headCol = thermalMetalTint(snap, COL_HEAD);
+        r.addCircle(cx, cy, crankRadPx * 1.92f, headCol, 48);
         r.addCircle(cx, cy, crankRadPx * 1.56f, COL_CAVITY, 48);
 
         // Two Banks at EXACT 90-Degree V-Angle: Left (-45 deg) = Cyl #1 (idx 0), Right (+45 deg) = Cyl #2 (idx 4)
@@ -1653,9 +1775,9 @@ public:
             float headH = pxPerM * 0.088f;
 
             drawTaperedBeam(r, cx + ux * sleeveIn, cy + uy * sleeveIn, borePx * 0.72f,
-                            cx + ux * headD, cy + uy * headD, borePx * 0.72f, COL_BLOCK);
+                            cx + ux * headD, cy + uy * headD, borePx * 0.72f, blkCol);
             drawTaperedBeam(r, cx + ux * headD, cy + uy * headD, borePx * 0.78f,
-                            cx + ux * (headD + headH), cy + uy * (headD + headH), borePx * 0.78f, COL_HEAD);
+                            cx + ux * (headD + headH), cy + uy * (headD + headH), borePx * 0.78f, headCol);
             drawTaperedBeam(r, cx + ux * (headD + headH), cy + uy * (headD + headH), borePx * 0.76f,
                             cx + ux * (headD + headH + 7.0f), cy + uy * (headD + headH + 7.0f), borePx * 0.76f, { 0.92f, 0.24f, 0.16f, 1.0f });
 
@@ -1696,18 +1818,26 @@ public:
                                 hx0 + nx * evOff - ux * exL, hy0 + ny * evOff - uy * exL, 12.0f, 2.8f, true);
         }
 
-        // Top Valley IHI 2.38L Twin-Screw Supercharger Perched Right Inside the 90-deg V!
+        // Top Valley IHI 2.38L / 2.70L Twin-Screw Supercharger Perched Right Inside the 90-deg V!
         float scX = cx, scY = stage.y + stage.h * 0.21f;
         float rotR = std::min(borePx * 0.30f, 26.0f);
         float sep  = rotR * 1.48f;
-        r.addRect(scX - sep * 0.5f - rotR - 14.0f, scY - rotR - 12.0f, sep + rotR * 2.0f + 28.0f, rotR * 2.0f + 26.0f, COL_HEAD, MatMode::CAST_ALUMINUM);
-        r.addRectOutline(scX - sep * 0.5f - rotR - 14.0f, scY - rotR - 12.0f, sep + rotR * 2.0f + 28.0f, rotR * 2.0f + 26.0f, 1.4f, accent);
+        // Serpentine drive belt from crank pulley to blower pulley (hidden immediately when snapped!)
+        if (!snap.health.snapped) {
+            r.addLine(cx - 13.0f, cy, scX - sep * 0.5f - rotR * 0.45f, scY + rotR * 0.85f, 3.0f, { 0.32f, 0.36f, 0.44f, 0.92f });
+            r.addLine(cx + 13.0f, cy, scX + sep * 0.5f + rotR * 0.45f, scY + rotR * 0.85f, 3.0f, { 0.32f, 0.36f, 0.44f, 0.92f });
+        }
+        r.addRect(scX - sep * 0.5f - rotR - 14.0f, scY - rotR - 12.0f, sep + rotR * 2.0f + 28.0f, rotR * 2.0f + 26.0f, headCol, MatMode::CAST_ALUMINUM);
+        r.addRectOutline(scX - sep * 0.5f - rotR - 14.0f, scY - rotR - 12.0f, sep + rotR * 2.0f + 28.0f, rotR * 2.0f + 26.0f, 1.4f, snap.health.snapped ? Color4{ 1.0f, 0.30f, 0.18f, 1.0f } : accent);
         r.addCircle(scX - sep * 0.5f, scY, rotR + 3.0f, COL_CAVITY, 28);
         r.addCircle(scX + sep * 0.5f, scY, rotR + 3.0f, COL_CAVITY, 28);
         float mAng = static_cast<float>(snap.turboAngleRad);
         drawTwinScrewRotor(r, scX - sep * 0.5f, scY, rotR, mAng, 3, { 0.84f, 0.88f, 0.94f, 1.0f });
         drawTwinScrewRotor(r, scX + sep * 0.5f, scY, rotR, -mAng * (3.0f / 5.0f) + 0.314f, 5, accent);
-        r.addTextCentered(scX, scY - rotR - 26.0f, snap.highBoostMode ? "IHI 2.7L REDEYE TWIN-SCREW" : "IHI 2.38L TWIN-SCREW SUPERCHARGER", 0.88f, accent);
+        const char* zoomScHdr = snap.health.snapped
+            ? "SUPERCHARGER BELT BROKEN (NA FALLBACK)"
+            : (snap.highBoostMode ? "IHI 2.70L REDEYE TWIN-SCREW" : "IHI 2.38L TWIN-SCREW SUPERCHARGER");
+        r.addTextCentered(scX, scY - rotR - 26.0f, zoomScHdr, 0.88f, snap.health.snapped ? Color4{ 1.0f, 0.36f, 0.20f, 1.0f } : accent);
 
         // Pass 2: EXACT Shared Cross-Plane V8 Crankpin (th1=0 -> Left TDC, th1=270 -> Right TDC!) + Twin Conrods + Pistons!
         double th1 = snap.cyl[0].thetaCycleDeg * DEG2RAD;
@@ -1725,7 +1855,10 @@ public:
             float pistLen = pxPerM * 0.048f;
             float wristD = crownD - pistLen * 0.65f;
             float flameInt = std::clamp(static_cast<float>((cv.tempK - 450.0) / 2100.0) * static_cast<float>(0.35 + 0.65 * cv.burnedFrac), 0.0f, 1.0f);
-            drawEndOnConrod(r, pinX, pinY, cx + ux * wristD, cy + uy * wristD, pxPerM * 0.0108f, side == 1);
+            if (ci == 0 && snap.health.failure == MechanicalHealth::Failure::Rod)
+                drawBrokenRodSegment(r, pinX, pinY, cx + ux * wristD, cy + uy * wristD, pxPerM * 0.0108f);
+            else
+                drawEndOnConrod(r, pinX, pinY, cx + ux * wristD, cy + uy * wristD, pxPerM * 0.0108f, side == 1);
             drawSilhouettePiston(r, cx + ux * crownD, cy + uy * crownD, -ux, -uy, borePx, pistLen, true, false, flameInt);
 
             char i1[64];
@@ -1737,6 +1870,7 @@ public:
         r.addCircle(cx, cy, 15.0f, COL_BG, 24);
         r.addCircle(cx, cy, 12.5f, COL_CRANK_MAIN, 24);
         r.addCircle(cx, cy, 4.8f, COL_BG, 14);
+        drawCutawayFaultOverlay(r, stage, cx - borePx * 0.85f, cy - borePx * 0.85f, snap);
         r.addTextCentered(cx, stage.y + stage.h - 18.0f, "90-DEGREE CROSS-PLANE HEMI V8  |  SHARED CRANKPIN (#1 & #2)  |  VALLEY TWIN-SCREW BLOWER", 0.88f, accent);
     }
 };

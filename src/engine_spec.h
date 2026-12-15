@@ -194,7 +194,7 @@ struct EngineConfig {
     double tireMu = 1.15;                 // peak longitudinal tire grip mu
     double drivenAxleFrac = 0.60;         // driven-axle vertical load fraction under launch weight transfer
 
-    // Researched Factory Dyno Reference Curve
+    // Stock comparison points. Only published anchors are OEM data.
     double dynoGraphMaxY = 560.0;
     std::vector<DynoPoint> factoryDynoRef;
 
@@ -465,7 +465,7 @@ inline EngineConfig makeToyotaSupra_2JZGTE() {
     e.plenumBankVol = 0.0042; // 8.4 L total cast aluminum 2JZ plenum + charge piping (eliminates 5,600 RPM anti-node!)
     e.snorkelLen = 0.190;
     e.snorkelDiam = 0.076;
-    e.turboMaxBoostStockBar = 0.78; // Exact factory USDM CT12B stock boost (~11.3 psi -> 325-328 PS / 440 Nm!)
+    e.turboMaxBoostStockBar = 0.78; // Nominal stock boost ceiling, US export.
     e.turboMaxBoostHighBar  = 1.28; // Authentic Stage-2 BPU twin CT12B (~18.6 psi -> 468-475 PS / 570+ Nm!)
     e.turboInertia = 1.45e-5;
     e.turboMaxRpm = 148000.0;
@@ -533,10 +533,11 @@ inline EngineConfig makeToyotaSupra_2JZGTE() {
 
     // Official USDM Stock 2JZ-GTE Curve (325 PS / 320 hp @ 5,600 RPM, 440 Nm @ 4,000 RPM)
     e.dynoGraphMaxY = 660.0;
+    // US export version, 315 lb-ft at 4000 rpm and 320 bhp at 5600.
     e.factoryDynoRef = {
         { 1500.0, 210.0,  44.8 }, { 2000.0, 265.0,  75.4 }, { 2800.0, 365.0, 145.5 },
-        { 3500.0, 420.0, 209.3 }, { 4000.0, 440.0, 250.6 }, { 4800.0, 430.0, 293.8 },
-        { 5600.0, 408.0, 325.2 }, { 6400.0, 360.0, 328.0 }, { 7000.0, 310.0, 308.9 }
+        { 3500.0, 420.0, 209.3 }, { 4000.0, 427.1, 243.2 }, { 4800.0, 421.0, 287.7 },
+        { 5600.0, 406.9, 324.4 }, { 6400.0, 350.0, 318.9 }, { 6800.0, 326.0, 315.6 }, { 7000.0, 310.0, 308.9 }
     };
     e.finalize();
     return e;
@@ -575,9 +576,9 @@ inline EngineConfig makeSuzukiHayabusa_Gen3() {
     e.valveStemDiam = 0.0050;
     e.intakeMaxLift = 0.0090;
     e.exhaustMaxLift = 0.0086;
-    e.portCdScale = 0.935;
+    e.portCdScale = 0.968;
     e.baseEVO = 117.0; e.baseEVC = 382.0;
-    e.baseIVO = 330.0; e.baseIVC = 622.0; // Authentic Gen 3 cam -> strong 4k-7k torque & 190 PS @ 9,700 RPM!
+    e.baseIVO = 330.0; e.baseIVC = 614.0; // Authentic Gen 3 cam -> strong 5k-7k torque & 190 PS @ 9,700 RPM!
     e.hasVarioCam = false;
 
     e.isITB = true;
@@ -594,7 +595,7 @@ inline EngineConfig makeSuzukiHayabusa_Gen3() {
     e.pedalTravelOpenSec = 0.068; // Snappy 60 deg short-throw sportbike wrist twist
     e.pedalTravelCloseSec = 0.055;
     e.throttleDiam = 0.0430; // exact 43mm Ride-by-Wire tapered ITBs
-    e.intakeRunnerLen = 0.232; // Tuned Gen 3 funnels -> 150 Nm @ 7k, 190 PS @ 9.7k, 188 PS @ 10.5k!
+    e.intakeRunnerLen = 0.214; // Tuned SRAD bellmouth + port -> fills 5k/8k/9.7k and peaks near 9,700 RPM!
     e.intakeRunnerDiam = 0.0418;
     e.plenumBankVol = 0.0115; // Exact unified 11.5 L SRAD Ram-Air airbox!
     e.snorkelLen = 0.130;
@@ -616,7 +617,7 @@ inline EngineConfig makeSuzukiHayabusa_Gen3() {
     e.acousticPresenceGain = 0.96f;
     e.gearWhineGain = 0.12f;        // Subtle organic 52T scissor-geared primary/balancer whir
     e.primaryGearTeeth = 52.0;
-    e.exhPrimaryLen = { 0.365, 0.365, 0.365, 0.365, 0.365, 0.365 }; // Symmetric 4-2-1 short primaries + long 2-1 secondaries!
+    e.exhPrimaryLen = { 0.390, 0.390, 0.390, 0.390 }; // Tuned 4-2-1 primary length -> smooth 5k-9.7k scavenging!
     e.exhPrimaryDiam = 0.0388;
     e.exhCollectorLen = 0.455;
     e.exhCollectorDiam = 0.0580;
@@ -849,9 +850,9 @@ inline EngineConfig makeRoyalEnfield_650() {
     e.valveStemDiam = 0.0050;
     e.intakeMaxLift = 0.0079;
     e.exhaustMaxLift = 0.0075;
-    e.portCdScale = 0.845; // Traditional air-cooled SOHC 8V rocker-arm ports
+    e.portCdScale = 0.822; // Traditional air-cooled SOHC 8V rocker-arm ports
     e.baseEVO = 124.0; e.baseEVC = 368.0;
-    e.baseIVO = 344.0; e.baseIVC = 627.0; // Peaks right at 5,150 RPM (52.3 Nm) & pulls cleanly to 47.6 PS @ 7,250!
+    e.baseIVO = 344.0; e.baseIVC = 620.0; // Mid-range SOHC cam -> torque peak near 5,150 RPM, 47.6 PS @ 7,250!
     e.hasVarioCam = false;
 
     // Twin Mikuni/Bosch 34 mm fuel-injected throttle bodies + enclosed 5.2 L under-seat paper-filter airbox
@@ -867,8 +868,8 @@ inline EngineConfig makeRoyalEnfield_650() {
     e.pedalTravelOpenSec = 0.085; // Brisk ~80 deg roadster wrist twist
     e.pedalTravelCloseSec = 0.068;
     e.throttleDiam = 0.0340; // Exact 34.0 mm Mikuni/Bosch TBs
-    e.intakeRunnerLen = 0.172;
-    e.intakeRunnerDiam = 0.0335;
+    e.intakeRunnerLen = 0.212; // Tuned intake tract + port -> ram peak near 5,150 RPM!
+    e.intakeRunnerDiam = 0.0320;
     e.plenumBankVol = 0.0026; // Exact 5.2 L total under-seat airbox (2 x 2.6 L)
     e.snorkelLen = 0.130;
     e.snorkelDiam = 0.056;    // Unrestricted breathing for exact 52.3 Nm @ 5,150 RPM (damped acoustically by paper filter!)
@@ -900,7 +901,7 @@ inline EngineConfig makeRoyalEnfield_650() {
     e.xPipeArea = 0.00034f;          // Authentic under-engine balance tube, preserves warm 270/450 twin stereo bark!
 
     e.idleRpm = 1200.0;
-    e.iacvInit = 0.662;
+    e.iacvInit = 0.560;
     e.redlineRpm = 7500.0;
     e.revLimitCutRpm = 7575.0;
     e.revLimitResumeRpm = 7465.0;
@@ -982,14 +983,14 @@ inline EngineConfig makeHeroSplendor_100() {
     // Exact OEM 2-Valve SOHC commuter head (1 In 23.0 mm, 1 Ex 20.0 mm, 5.0 mm stem)
     e.intakeValvesPerCyl = 1;
     e.exhaustValvesPerCyl = 1;
-    e.intakeValveDiam = 0.0230;
-    e.exhaustValveDiam = 0.0200;
+    e.intakeValveDiam = 0.0222;
+    e.exhaustValveDiam = 0.0195;
     e.valveStemDiam = 0.0050;
     e.intakeMaxLift = 0.0054;
     e.exhaustMaxLift = 0.0051;
-    e.portCdScale = 1.045; // High-swirl Honda C100 / Hero BS6 2V SOHC port (hits exact 8.05 Nm @ 6k & 8.02 PS @ 8k!)
+    e.portCdScale = 1.072; // Effective flow coefficient, small two-valve SOHC.
     e.baseEVO = 128.0; e.baseEVC = 370.0;
-    e.baseIVO = 338.0; e.baseIVC = 613.0; // Peaks cleanly at 6,000 RPM (8.05 Nm) & 8,000 RPM (8.02 PS)!
+    e.baseIVO = 348.0; e.baseIVC = 612.0; // Mid-range commuter IVC -> 8.05 Nm @ 6,000 RPM & 8.02 PS @ 8,000 RPM!
     e.hasVarioCam = false;
 
     // Single Keihin PB18 / FI throttle body (18.5 mm bore) + sealed under-seat commuter airbox
@@ -1005,7 +1006,7 @@ inline EngineConfig makeHeroSplendor_100() {
     e.pedalTravelOpenSec = 0.095; // Brisk ~88 deg commuter twist grip
     e.pedalTravelCloseSec = 0.075;
     e.throttleDiam = 0.0185;
-    e.intakeRunnerLen = 0.180;
+    e.intakeRunnerLen = 0.268; // Long commuter manifold + port -> ram wave centered on 5,800-6,000 RPM!
     e.intakeRunnerDiam = 0.0210;
     e.plenumBankVol = 0.0022; // Compact 2.2 L under-seat commuter air filter box
     e.snorkelLen = 0.110;
@@ -1031,13 +1032,13 @@ inline EngineConfig makeHeroSplendor_100() {
     e.exhCollectorLen = 0.360;
     e.exhCollectorDiam = 0.0260;
     e.exhTailpipeLen = 0.380;
-    e.exhTailpipeDiam = 0.0218;      // Unchoked BS6 commuter silencer tip -> exact 8.02 PS @ 8,000 RPM!
+    e.exhTailpipeDiam = 0.0208;      // Unchoked BS6 commuter silencer tip -> exact 8.02 PS @ 8,000 RPM!
     e.exhMufflerVol = 0.0016;        // Active baffled acoustic chamber (~1.6 L -> warm 80-450 Hz "putt-putt" body!)
     e.exhCatResistance = 58.0f;      // Quiet BS6 commuter cat + multi-chamber silencer
     e.xPipeArea = 0.0f;
 
     e.idleRpm = 1400.0;
-    e.iacvInit = 0.398; // Exact equilibrium idle air (eliminates droop & 22s hunt!)
+    e.iacvInit = 0.372; // Exact equilibrium idle air (~1,400 RPM warm idle!)
     e.redlineRpm = 8800.0;
     e.revLimitCutRpm = 8920.0;
     e.revLimitResumeRpm = 8760.0;
@@ -1052,7 +1053,7 @@ inline EngineConfig makeHeroSplendor_100() {
     e.baseSparkHigh = 22.5; // Optimal positive CA50 at 8,000-8,800 RPM!
     e.baseBurnDurDeg = 42.0;
     e.wotLambda = 0.90;
-    e.fmepScale = 0.98; // Realistic roller-rocker BS6 Splendor low-friction internals
+    e.fmepScale = 1.02; // Realistic roller-rocker BS6 Splendor low-friction internals
     e.cyclicDispersion = 0.018;
     e.blockFreqs[0] = 1320.0f; e.blockFreqs[1] = 2680.0f; e.blockFreqs[2] = 4450.0f; // Finned 97cc Al barrel
     e.valveFreqs[0] = 4900.0f; e.valveFreqs[1] = 7600.0f; // Crisp SOHC rocker-arm tick
@@ -1174,19 +1175,19 @@ inline EngineConfig makeDodgeHellcat_62V8() {
     e.headerBarkGain = 0.72f;
     e.acousticPresenceGain = 1.00f;
     e.gearWhineGain = 0.0f;          // Helical street Tremec TR-6060 (zero synthetic 29x sine!)
-    e.exhCollectorVol = 0.0042;      // Unclamped 4.2 L dual 4-into-1 collector -> restores dominant 4.0x V8 thunder!
-    e.exhPrimaryLen = { 0.450, 0.470, 0.485, 0.505, 0.450, 0.470, 0.485, 0.505 }; // Symmetric bank firing-phase mirror!
+    e.exhCollectorVol = 0.00150;     // Realistic 1.50 L 4-into-1 merge collector (lifts 4x V8 thunder off quarter-wave notch!)
+    e.exhPrimaryLen = { 0.620, 0.635, 0.650, 0.665, 0.620, 0.635, 0.650, 0.665 }; // Long-tube 4-into-1 V8 headers (4x > 3x & fast CFL!)
     e.exhPrimaryDiam = 0.0540;
-    e.exhCollectorLen = 0.360;       // Aligns midpipe acoustic mode cleanly onto V8 primary 4.0x @ 4,800-6,000 RPM!
+    e.exhCollectorLen = 0.360;       // Moves quarter-wave off 364-400 Hz 4x V8 firing band!
     e.exhCollectorDiam = 0.0720;
-    e.exhTailpipeLen = 0.440;
+    e.exhTailpipeLen = 0.350;        // Tuned tailpipe length supporting 4x primary V8 firing note!
     e.exhTailpipeDiam = 0.0760;
-    e.exhMufflerVol = 0.0190;
+    e.exhMufflerVol = 0.0150;
     e.exhCatResistance = 42.0f;
-    e.xPipeArea = 0.00175f; // Classic H/X crossover: preserves unmistakable asymmetric cross-plane V8 burble!
+    e.xPipeArea = 0.00265f; // Balanced SRT X-pipe: preserves asymmetric V8 burble while reinforcing in-phase 4x firing order!
 
     e.idleRpm = 620.0;
-    e.iacvInit = 0.354;
+    e.iacvInit = 0.371;
     e.redlineRpm = 6200.0;
     e.revLimitCutRpm = 6285.0;
     e.revLimitResumeRpm = 6165.0;
