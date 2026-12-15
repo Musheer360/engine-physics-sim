@@ -26,14 +26,16 @@ enum class AutoDrivePhase : int {
     IgnitionOn   = 2,
     Cranking     = 3,
     WarmIdle     = 4,
-    LaunchPrep   = 5,
-    Launching    = 6,
-    Accelerating = 7,
-    ShiftUp      = 8,
-    TopGearHold  = 9,
-    Braking      = 10,
-    ShiftDown    = 11,
-    Stopping     = 12
+    NeutralRev   = 5,
+    PostRevIdle  = 6,
+    LaunchPrep   = 7,
+    Launching    = 8,
+    Accelerating = 9,
+    ShiftUp      = 10,
+    TopGearHold  = 11,
+    Braking      = 12,
+    ShiftDown    = 13,
+    Stopping     = 14
 };
 
 enum class ExhaustValveMode : int {
@@ -683,13 +685,15 @@ public:
     double dynoLoadTorque = 0.0;
     double dynoPidInt = 0.0;
 
-    // 1:1 Physics Auto Drive State Machine (N -> 1 -> ... -> Max Gear -> 4s Hold -> Downshifts -> N)
+    // 1:1 Physics Auto Drive State Machine (Off -> Ign -> Crank -> Idle -> Neutral Revs -> Idle -> Hard Pull -> 4s Vmax Hold -> Heel-Toe Downshifts -> N)
     bool   autoDriveActive = false;
     bool   autoDriveCompleted = false;
     AutoDrivePhase autoDrivePhase = AutoDrivePhase::Idle;
     double autoPhaseTimer = 0.0;
     double autoHoldTargetSpeed = 0.0;
     double autoBlipTargetRpm = 0.0;
+    int    autoRevStage = 0;
+    double autoRevSubTimer = 0.0;
     bool   autoShiftDone = false;
     double autoThrottle = 0.0;
     double autoBrake = 0.0;
@@ -891,6 +895,8 @@ public:
         autoPhaseTimer = 0.0;
         autoHoldTargetSpeed = 0.0;
         autoBlipTargetRpm = 0.0;
+        autoRevStage = 0;
+        autoRevSubTimer = 0.0;
         autoShiftDone = false;
         autoThrottle = 0.0;
         autoBrake = 0.0;
@@ -1095,12 +1101,15 @@ public:
 
         if (effCtrl.triggerAutoDrive && !autoDriveActive) {
             // Real-life cold-start Auto Drive: shut engine completely OFF (0 RPM, Ignition OFF) ->
-            // Ignition ON -> 12V Starter Crank -> Idle Settle -> Launch -> Gears -> Hold -> Downshifts -> N!
+            // Ignition ON -> 12V Starter Crank -> Neutral Idle -> Neutral Rev Showcase -> Settle Idle ->
+            // Spirited Launch -> Hard Redline Pulls -> Top-Speed Hold -> Heel-Toe Downshifts -> N!
             reset(false);
             autoDriveActive = true;
             autoDriveCompleted = false;
             autoDrivePhase = AutoDrivePhase::ColdOff;
             autoPhaseTimer = 0.0;
+            autoRevStage = 0;
+            autoRevSubTimer = 0.0;
             autoShiftDone = false;
             autoHoldTargetSpeed = 0.0;
             autoIgnition = false;
@@ -1169,21 +1178,84 @@ public:
                     break;
                 }
                 case AutoDrivePhase::WarmIdle: {
-                    // Stage 4: Starter released -> listen to engine catch & settle smoothly at idle!
+                    // Stage 4: Settle smoothly at neutral idle (hear cold-start flare decay into true idle!)
                     autoIgnition = true;
                     autoStarterCrank = false;
                     autoGear = 0;
                     autoClutch = 0.0;
                     autoThrottle = 0.0;
                     autoBrake = 0.0;
-                    if (autoPhaseTimer >= 1.50) {
+                    if (autoPhaseTimer >= 2.80) {
+                        autoDrivePhase = AutoDrivePhase::NeutralRev;
+                        autoPhaseTimer = 0.0;
+                        autoRevStage = 0;
+                        autoRevSubTimer = 0.0;
+                    }
+                    break;
+                }
+                case AutoDrivePhase::NeutralRev: {
+                    // Stage 5: Two crisp real-driver neutral revs (medium blip + deep 88% redline rev with clean lift-off!)
+                    autoIgnition = true;
+                    autoStarterCrank = false;
+                    autoGear = 0;
+                    autoClutch = 0.0;
+                    autoBrake = 0.0;
+                    autoRevSubTimer += DT;
+                    double effRed = effectiveRedlineRpm(effCtrl);
+                    double rpmPred = rpm + std::max(0.0, rpmDotSmooth) * 0.028;
+                    if (autoRevStage == 0) {
+                        // First crisp warm blip (~58% of rev range)
+                        double blipTarget = cfg.idleRpm + (effRed - cfg.idleRpm) * 0.58;
+                        double ramp = std::clamp(autoRevSubTimer / 0.12, 0.0, 1.0);
+                        autoThrottle = 0.72 * ramp;
+                        if (rpmPred >= blipTarget || autoRevSubTimer >= 1.25) {
+                            autoThrottle = 0.0;
+                            autoRevStage = 1;
+                            autoRevSubTimer = 0.0;
+                        }
+                    } else if (autoRevStage == 1) {
+                        // First lift-off: listen to overrun / BOV / wind-down until near idle
+                        autoThrottle = 0.0;
+                        if ((autoRevSubTimer >= 1.05 && rpm <= cfg.idleRpm * 1.48) || autoRevSubTimer >= 2.10) {
+                            autoRevStage = 2;
+                            autoRevSubTimer = 0.0;
+                        }
+                    } else if (autoRevStage == 2) {
+                        // Second deep spirited rev right toward upper limit (~88-93% redline, ZERO limiter bounce!)
+                        double deepTarget = effRed * 0.895;
+                        double ramp = std::clamp(autoRevSubTimer / 0.14, 0.0, 1.0);
+                        autoThrottle = 0.90 * ramp;
+                        if (rpmPred >= deepTarget || autoRevSubTimer >= 1.85) {
+                            autoThrottle = 0.0;
+                            autoRevStage = 3;
+                            autoRevSubTimer = 0.0;
+                        }
+                    } else {
+                        // Final lift-off coast-down back toward neutral idle
+                        autoThrottle = 0.0;
+                        if ((autoRevSubTimer >= 1.25 && rpm <= cfg.idleRpm * 1.38) || autoRevSubTimer >= 2.60) {
+                            autoDrivePhase = AutoDrivePhase::PostRevIdle;
+                            autoPhaseTimer = 0.0;
+                        }
+                    }
+                    break;
+                }
+                case AutoDrivePhase::PostRevIdle: {
+                    // Stage 6: Calm steady idle in Neutral right before selecting 1st gear and launching!
+                    autoIgnition = true;
+                    autoStarterCrank = false;
+                    autoGear = 0;
+                    autoClutch = 0.0;
+                    autoThrottle = 0.0;
+                    autoBrake = 0.0;
+                    if (autoPhaseTimer >= 1.80) {
                         autoDrivePhase = AutoDrivePhase::LaunchPrep;
                         autoPhaseTimer = 0.0;
                     }
                     break;
                 }
                 case AutoDrivePhase::LaunchPrep: {
-                    // Stage 5: Hold clutch down, click into 1st gear at 0.14s, build clean launch RPM!
+                    // Stage 7: Clutch in, click into 1st gear at 0.14s, build crisp sporty launch RPM!
                     autoIgnition = true;
                     autoStarterCrank = false;
                     autoClutch = 1.0;
@@ -1193,26 +1265,26 @@ public:
                         shiftClickTimer = 0.055;
                     }
                     double effRed = effectiveRedlineRpm(effCtrl);
-                    double launchRpm = cfg.idleRpm + (effRed - cfg.idleRpm) * 0.36;
+                    double launchRpm = cfg.idleRpm + (effRed - cfg.idleRpm) * 0.42;
                     double err = launchRpm - rpm;
-                    autoThrottle = std::clamp(0.18 + err * 0.00045, 0.05, 0.65);
-                    if (autoPhaseTimer >= 0.65 && rpm >= cfg.idleRpm * 1.35) {
+                    autoThrottle = std::clamp(0.22 + err * 0.00050, 0.06, 0.72);
+                    if (autoPhaseTimer >= 0.72 && rpm >= cfg.idleRpm * 1.45) {
                         autoDrivePhase = AutoDrivePhase::Launching;
                         autoPhaseTimer = 0.0;
                     }
                     break;
                 }
                 case AutoDrivePhase::Launching: {
-                    // Stage 6: Smooth progressive clutch bite release (0.85 -> 0.0 over 0.65s) under rising throttle!
-                    double frac = std::clamp(autoPhaseTimer / 0.65, 0.0, 1.0);
-                    autoClutch = 0.85 * (1.0 - frac);
+                    // Stage 8: Crisp progressive clutch bite release (0.82 -> 0.0 over 0.55s) under strong rising throttle!
+                    double frac = std::clamp(autoPhaseTimer / 0.55, 0.0, 1.0);
+                    autoClutch = 0.82 * (1.0 - frac);
                     autoBrake = 0.0;
-                    autoThrottle = std::clamp(0.55 + 0.45 * frac, 0.55, 1.0);
+                    autoThrottle = std::clamp(0.68 + 0.32 * frac, 0.68, 1.0);
                     // Anti-stall slip protection for small-inertia bikes / low-displacement cars
-                    if (rpm < cfg.idleRpm * 1.50 && vehicleSpeed < 4.5) {
+                    if (rpm < cfg.idleRpm * 1.55 && vehicleSpeed < 4.5) {
                         autoClutch = std::max(autoClutch, 0.48);
                     }
-                    if (autoPhaseTimer >= 0.65) {
+                    if (autoPhaseTimer >= 0.55) {
                         autoClutch = 0.0;
                         autoThrottle = 1.0;
                         autoDrivePhase = AutoDrivePhase::Accelerating;
@@ -1221,26 +1293,29 @@ public:
                     break;
                 }
                 case AutoDrivePhase::Accelerating: {
+                    // Stage 9: Push every gear hard right to the edge of redline & pull top gear deep toward real Vmax!
                     double effRed = effectiveRedlineRpm(effCtrl);
                     autoClutch = 0.0;
                     autoBrake = 0.0;
                     autoThrottle = 1.0;
                     if (autoGear < cfg.numGears) {
-                        // Upshift right near redline (or naturally if aero drag flattens high-gear climb)
-                        bool hitShiftRpm = (rpm >= effRed * 0.945);
-                        bool aeroFlatShift = ((autoGear >= 4 || autoGear == cfg.numGears - 1) && autoPhaseTimer >= 4.8
-                                              && rpm >= effRed * 0.72 && vehAccelSmooth < 1.15);
-                        if ((hitShiftRpm || aeroFlatShift) && autoPhaseTimer >= 0.45) {
+                        // Predictive shift right near redline (96.8% with accel lead -> pushes hard with 0.000s limiter cuts!)
+                        double leadSec = (autoGear == 1) ? 0.055 : 0.032;
+                        bool hitShiftRpm = (rpm + std::max(0.0, rpmDotSmooth) * leadSec >= effRed * 0.968);
+                        bool aeroFlatShift = (autoGear >= cfg.numGears - 1 && autoPhaseTimer >= 7.5
+                                              && rpm >= effRed * 0.80 && vehAccelSmooth < 0.35);
+                        if ((hitShiftRpm || aeroFlatShift) && autoPhaseTimer >= 0.40) {
                             autoDrivePhase = AutoDrivePhase::ShiftUp;
                             autoPhaseTimer = 0.0;
                             autoShiftDone = false;
                         }
                     } else {
-                        // In Max Gear (4th/5th/6th): pull hard up toward top speed / 91% redline, then hold!
-                        bool nearGov = (cfg.speedGovernorKmh > 0.0 && vehicleSpeed * 3.6 >= cfg.speedGovernorKmh - 4.0);
-                        if (rpm >= effRed * 0.91 || nearGov || autoPhaseTimer >= 4.2) {
+                        // In Top Gear: genuinely push all the way toward real top speed / governor / 94.5% redline!
+                        bool nearGov = (cfg.speedGovernorKmh > 0.0 && vehicleSpeed * 3.6 >= cfg.speedGovernorKmh - 2.0);
+                        bool aeroPlateau = (autoPhaseTimer >= 9.0 && vehAccelSmooth < 0.08);
+                        if (rpm >= effRed * 0.945 || nearGov || aeroPlateau || autoPhaseTimer >= 20.0) {
                             autoHoldTargetSpeed = vehicleSpeed;
-                        holdIntegral = 0;
+                            holdIntegral = 0;
                             autoDrivePhase = AutoDrivePhase::TopGearHold;
                             autoPhaseTimer = 0.0;
                         }
@@ -1248,12 +1323,12 @@ public:
                     break;
                 }
                 case AutoDrivePhase::ShiftUp: {
-                    // Authentic 220ms fast manual shift: throttle lift + clutch in -> click gear+1 -> clutch out + WOT!
+                    // Authentic 190ms crisp spirited manual shift: throttle lift + clutch -> click gear+1 -> clutch out + WOT!
                     autoBrake = 0.0;
-                    if (autoPhaseTimer < 0.055) {
+                    if (autoPhaseTimer < 0.045) {
                         autoThrottle = 0.0;
-                        autoClutch = std::clamp(autoPhaseTimer / 0.045, 0.0, 1.0);
-                    } else if (autoPhaseTimer < 0.125) {
+                        autoClutch = std::clamp(autoPhaseTimer / 0.038, 0.0, 1.0);
+                    } else if (autoPhaseTimer < 0.108) {
                         autoThrottle = 0.0;
                         autoClutch = 1.0;
                         if (!autoShiftDone) {
@@ -1262,11 +1337,11 @@ public:
                             autoShiftDone = true;
                         }
                     } else {
-                        double rel = std::clamp((autoPhaseTimer - 0.125) / 0.095, 0.0, 1.0);
+                        double rel = std::clamp((autoPhaseTimer - 0.108) / 0.082, 0.0, 1.0);
                         autoClutch = 1.0 - rel;
                         autoThrottle = std::clamp(rel * 1.15, 0.0, 1.0);
                     }
-                    if (autoPhaseTimer >= 0.22) {
+                    if (autoPhaseTimer >= 0.19) {
                         autoClutch = 0.0;
                         autoThrottle = 1.0;
                         autoDrivePhase = AutoDrivePhase::Accelerating;
@@ -1275,18 +1350,18 @@ public:
                     break;
                 }
                 case AutoDrivePhase::TopGearHold: {
-                    // Hold steady in Max Gear for 4.0 seconds (smooth cruise/Vmax throttle hold without limiter chop!)
+                    // Hold steady at achieved high speed in Max Gear for 4.0 seconds (smooth Vmax hold without limiter chop!)
                     double effRed = effectiveRedlineRpm(effCtrl);
                     autoClutch = 0.0;
                     autoBrake = 0.0;
                     double spdErr = autoHoldTargetSpeed - vehicleSpeed;
                     // Reject individual firing pulses in road speed. Integrate only
                     // inside the actuator limits to avoid a wind-up on the governor.
-                    const double rpmCap = std::max(0., (rpmRevSmooth-effRed*0.94)*0.002);
-                    double demand = 0.72 + holdIntegral + spdErr*0.30 - 0.18*vehAccelSmooth - rpmCap;
+                    const double rpmCap = std::max(0., (rpmRevSmooth - effRed * 0.948) * 0.0025);
+                    double demand = 0.78 + holdIntegral + spdErr * 0.32 - 0.18 * vehAccelSmooth - rpmCap;
                     if ((demand < 1 || spdErr < 0) && (demand > 0.10 || spdErr > 0))
-                        holdIntegral = std::clamp(holdIntegral+spdErr*0.34*DT,-0.56,0.28);
-                    autoThrottle += (std::clamp(demand,0.10,1.) - autoThrottle)*DT/0.10;
+                        holdIntegral = std::clamp(holdIntegral + spdErr * 0.34 * DT, -0.56, 0.28);
+                    autoThrottle += (std::clamp(demand, 0.10, 1.) - autoThrottle) * DT / 0.10;
                     if (autoPhaseTimer >= 4.0) {
                         autoThrottle = 0.0;
                         autoDrivePhase = AutoDrivePhase::Braking;
@@ -1295,22 +1370,22 @@ public:
                     break;
                 }
                 case AutoDrivePhase::Braking: {
-                    // Off-throttle engine braking + firm progressive disc brakes (~0.5g) -> real overrun burbles!
+                    // Spirited firm braking (~0.65g) + aggressive heel-toe downshifts high in the powerband (within redline!)
                     double effRed = effectiveRedlineRpm(effCtrl);
                     autoThrottle = 0.0;
                     autoClutch = 0.0;
-                    autoBrake = 0.48;
+                    autoBrake = 0.64;
                     if (autoGear > 1) {
                         double lowerRpm = gearSpeedToRpm(autoGear - 1, vehicleSpeed);
-                        if (autoPhaseTimer >= 0.45 && (lowerRpm <= effRed * 0.74 || rpm <= cfg.idleRpm * 1.95)) {
-                            autoBlipTargetRpm = std::clamp(lowerRpm * 1.04, cfg.idleRpm * 1.6, effRed * 0.84);
+                        if (autoPhaseTimer >= 0.38 && (lowerRpm <= effRed * 0.83 || rpm <= cfg.idleRpm * 2.05)) {
+                            autoBlipTargetRpm = std::clamp(lowerRpm * 1.04, cfg.idleRpm * 1.65, effRed * 0.89);
                             autoDrivePhase = AutoDrivePhase::ShiftDown;
                             autoPhaseTimer = 0.0;
                             autoShiftDone = false;
                         }
                     } else {
-                        // In 1st gear approaching low speed: clutch in smoothly around ~2.15x idle & shift to Neutral!
-                        if (rpm <= cfg.idleRpm * 2.15 || vehicleSpeed <= 4.5) {
+                        // In 1st gear approaching low speed: clutch in smoothly around ~2.05x idle & shift to Neutral!
+                        if (rpm <= cfg.idleRpm * 2.05 || vehicleSpeed <= 4.5) {
                             autoDrivePhase = AutoDrivePhase::Stopping;
                             autoPhaseTimer = 0.0;
                             autoShiftDone = false;
@@ -1319,27 +1394,27 @@ public:
                     break;
                 }
                 case AutoDrivePhase::ShiftDown: {
-                    // Authentic 250ms heel-toe rev-matched downshift: clutch + brake + crisp throttle blip + click gear-1!
-                    autoBrake = 0.44;
-                    if (autoPhaseTimer < 0.055) {
-                        autoClutch = std::clamp(autoPhaseTimer / 0.045, 0.0, 1.0);
+                    // Authentic 230ms heel-toe rev-matched downshift: clutch + firm brake + crisp throttle blip + click gear-1!
+                    autoBrake = 0.58;
+                    if (autoPhaseTimer < 0.048) {
+                        autoClutch = std::clamp(autoPhaseTimer / 0.040, 0.0, 1.0);
                         autoThrottle = 0.0;
-                    } else if (autoPhaseTimer < 0.155) {
+                    } else if (autoPhaseTimer < 0.145) {
                         autoClutch = 1.0;
                         if (!autoShiftDone) {
                             autoGear = std::max(1, autoGear - 1);
                             shiftClickTimer = 0.055;
                             autoShiftDone = true;
                         }
-                        // Active RPM-matching throttle blip!
+                        // Crisp active RPM-matching heel-toe throttle blip!
                         double blipErr = autoBlipTargetRpm - rpm;
-                        autoThrottle = (blipErr > 120.0) ? std::clamp(0.32 + blipErr * 0.00085, 0.30, 0.85) : 0.0;
+                        autoThrottle = (blipErr > 110.0) ? std::clamp(0.36 + blipErr * 0.00095, 0.34, 0.90) : 0.0;
                     } else {
-                        double rel = std::clamp((autoPhaseTimer - 0.155) / 0.095, 0.0, 1.0);
+                        double rel = std::clamp((autoPhaseTimer - 0.145) / 0.085, 0.0, 1.0);
                         autoThrottle = 0.0;
                         autoClutch = 1.0 - rel;
                     }
-                    if (autoPhaseTimer >= 0.25) {
+                    if (autoPhaseTimer >= 0.23) {
                         autoClutch = 0.0;
                         autoThrottle = 0.0;
                         autoDrivePhase = AutoDrivePhase::Braking;
@@ -1351,7 +1426,7 @@ public:
                     // Clutch in, click into Neutral (0), brake smoothly to 0 km/h, then release pedals cleanly at idle!
                     autoThrottle = 0.0;
                     autoClutch = 1.0;
-                    autoBrake = 0.46;
+                    autoBrake = 0.52;
                     if (!autoShiftDone && autoPhaseTimer >= 0.04) {
                         if (autoGear != 0) {
                             autoGear = 0;

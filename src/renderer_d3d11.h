@@ -1702,7 +1702,15 @@ float4 PS_Text(PSIn i) : SV_TARGET {
                     stCol = { 0.98f, 0.76f, 0.16f, 1.0f };
                     break;
                 case AutoDrivePhase::WarmIdle:
-                    std::snprintf(stBuf, sizeof(stBuf), "STEP 4: ENGINE FIRED UP! SETTLING AT IDLE BEFORE LAUNCH");
+                    std::snprintf(stBuf, sizeof(stBuf), "STEP 4: ENGINE FIRED UP! WARMING & SETTLING AT NEUTRAL IDLE...");
+                    stCol = { 0.36f, 0.92f, 0.72f, 1.0f };
+                    break;
+                case AutoDrivePhase::NeutralRev:
+                    std::snprintf(stBuf, sizeof(stBuf), "STEP 5: NEUTRAL REV SHOWCASE - BLIPPING THROTTLE & LIFT-OFF DECEL");
+                    stCol = { 1.00f, 0.68f, 0.18f, 1.0f };
+                    break;
+                case AutoDrivePhase::PostRevIdle:
+                    std::snprintf(stBuf, sizeof(stBuf), "STEP 6: SETTLING BACK AT NEUTRAL IDLE BEFORE LAUNCH...");
                     stCol = { 0.36f, 0.92f, 0.72f, 1.0f };
                     break;
                 case AutoDrivePhase::LaunchPrep:
