@@ -1,8 +1,8 @@
-F1 PASS t=66.08s phases=7fff stalls=0 cut=0.000s nRev=7582 postIdle=1038 driveMax=8700 up/down=5/5 peak=314.4 hold=4.0000s spread=0.68 km/h pedalTravel=0.418 downMax=8313 end=0.0km/h G0 1108rpm
-F2 PASS t=79.23s phases=7fff stalls=0 cut=0.000s nRev=5953 postIdle=676 driveMax=6576 up/down=5/5 peak=273.9 hold=4.0000s spread=0.79 km/h pedalTravel=0.436 downMax=5848 end=0.0km/h G0 863rpm
-F3 PASS t=43.17s phases=7fff stalls=0 cut=0.000s nRev=9156 postIdle=1188 driveMax=10642 up/down=5/5 peak=297.2 hold=4.0000s spread=1.03 km/h pedalTravel=0.622 downMax=10372 end=0.0km/h G0 1284rpm
-F4 PASS t=74.52s phases=7fff stalls=0 cut=0.000s nRev=5382 postIdle=741 driveMax=6044 up/down=4/4 peak=162.5 hold=4.0000s spread=0.62 km/h pedalTravel=0.426 downMax=4939 end=0.0km/h G0 1290rpm
-F5 PASS t=52.79s phases=7fff stalls=0 cut=0.000s nRev=6297 postIdle=1408 driveMax=7252 up/down=5/5 peak=161.4 hold=4.0000s spread=0.85 km/h pedalTravel=0.552 downMax=6882 end=0.0km/h G0 1497rpm
-F6 PASS t=44.05s phases=7fff stalls=0 cut=0.000s nRev=7363 postIdle=1421 driveMax=8503 up/down=3/3 peak=77.1 hold=4.0000s spread=0.57 km/h pedalTravel=0.470 downMax=7706 end=0.0km/h G0 2174rpm
-F7 PASS t=74.01s phases=7fff stalls=0 cut=0.000s nRev=5209 postIdle=635 driveMax=5999 up/down=5/5 peak=314.5 hold=4.0000s spread=0.33 km/h pedalTravel=0.322 downMax=5488 end=0.0km/h G0 734rpm
-F8 PASS t=69.13s phases=7fff stalls=0 cut=0.000s nRev=7223 postIdle=794 driveMax=8416 up/down=6/6 peak=355.7 hold=4.0000s spread=0.37 km/h pedalTravel=0.340 downMax=8084 end=0.0km/h G0 1342rpm
+F1 PASS t=66.09s phases=7fff stalls=0 cut=0.000s nRev=7565 postIdle=1010 driveMax=8700 up/down=5/5 peak=314.4 hold=4.0000s spread=0.63 km/h pedalTravel=0.390 downMax=8317 end=0.0km/h G0 1102rpm
+F2 PASS t=79.09s phases=7fff stalls=0 cut=0.000s nRev=5963 postIdle=681 driveMax=6576 up/down=5/5 peak=273.8 hold=4.0000s spread=0.79 km/h pedalTravel=0.435 downMax=5847 end=0.0km/h G0 866rpm
+F3 PASS t=43.17s phases=7fff stalls=0 cut=0.000s nRev=9103 postIdle=1194 driveMax=10642 up/down=5/5 peak=297.2 hold=4.0000s spread=1.00 km/h pedalTravel=0.646 downMax=10371 end=0.0km/h G0 1261rpm
+F4 PASS t=74.88s phases=7fff stalls=0 cut=0.000s nRev=5385 postIdle=736 driveMax=6044 up/down=4/4 peak=162.6 hold=4.0000s spread=0.61 km/h pedalTravel=0.421 downMax=4938 end=0.0km/h G0 1290rpm
+F5 PASS t=52.78s phases=7fff stalls=0 cut=0.000s nRev=6384 postIdle=1432 driveMax=7251 up/down=5/5 peak=161.4 hold=4.0000s spread=0.73 km/h pedalTravel=0.547 downMax=6885 end=0.0km/h G0 1538rpm
+F6 PASS t=43.82s phases=7fff stalls=0 cut=0.000s nRev=7527 postIdle=1410 driveMax=8501 up/down=3/3 peak=79.4 hold=4.0000s spread=0.82 km/h pedalTravel=0.498 downMax=7918 end=0.0km/h G0 2171rpm
+F7 PASS t=73.98s phases=7fff stalls=0 cut=0.000s nRev=5202 postIdle=606 driveMax=5999 up/down=5/5 peak=314.5 hold=4.0000s spread=0.32 km/h pedalTravel=0.321 downMax=5489 end=0.0km/h G0 731rpm
+F8 PASS t=69.24s phases=7fff stalls=0 cut=0.000s nRev=7217 postIdle=826 driveMax=8418 up/down=6/6 peak=355.7 hold=4.0000s spread=0.37 km/h pedalTravel=0.339 downMax=8086 end=0.0km/h G0 1342rpm

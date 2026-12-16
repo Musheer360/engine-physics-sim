@@ -651,6 +651,7 @@ public:
     float  frameBdTurbL = 0.0f, frameBdTurbR = 0.0f;
     float  frameInjExcite = 0.0f;
     float  cabinTurbLpL = 0.0f, cabinTurbLpR = 0.0f;
+    float  uTpSmoothL = 0.0f, uTpSmoothR = 0.0f;
     ButterworthLP4 injLp4, beltFricLp4;
 
     // Crankshaft & Vehicle State
@@ -1091,8 +1092,7 @@ public:
         cachedInvSqrtNCyl = 1.0f / std::sqrt(static_cast<float>(std::max(cfg.numCylinders, 1)));
         cachedBoreScale = static_cast<float>(std::sqrt(cfg.pistonArea / 0.00817)) * cachedInvSqrtNCyl;
         float bdBankNorm = cfg.dualBankExhaust ? (1.0f / std::sqrt(std::max(static_cast<float>(cfg.numCylinders) * 0.5f, 1.0f) / 3.0f)) : 1.0f;
-        float exhCalInit = cfg.hasTurbo ? 2.10f : 1.00f;
-        cachedBdScaleBase = 5.40f * cachedDispGain * bdBankNorm * exhCalInit;
+        cachedBdScaleBase = 5.40f * cachedDispGain * bdBankNorm;
         int pcL = 0, pcR = 0;
         for (int i = 0; i < cfg.numCylinders; ++i) {
             if (cfg.cylBank[i] == 0) ++pcL; else ++pcR;
@@ -1100,9 +1100,9 @@ public:
         cachedPrimInvSqrtL = (pcL > 0) ? (1.0f / std::sqrt(static_cast<float>(pcL))) : 0.0f;
         cachedPrimInvSqrtR = (pcR > 0) ? (1.0f / std::sqrt(static_cast<float>(pcR))) : cachedPrimInvSqrtL;
         turbCoeffCounter = 0;
-        cachedEddyAlpha[0] = cachedEddyAlpha[1] = 0.02f;
-        cachedEddyDrive[0] = cachedEddyDrive[1] = std::sqrt(3.0f / 0.02f);
-        cachedEddyDepth[0] = cachedEddyDepth[1] = cfg.eddyJitterMs * 96.0f * 0.08f;
+        cachedEddyAlpha[0] = cachedEddyAlpha[1] = 0.002f;
+        cachedEddyDrive[0] = cachedEddyDrive[1] = std::sqrt(3.0f / 0.002f);
+        cachedEddyDepth[0] = cachedEddyDepth[1] = std::min(cfg.eddyJitterMs, 0.055f) * 96.0f * 0.08f;
         {
             double trimMean = 0.0;
             cylCdTrim.fill(1.0);
@@ -1205,6 +1205,7 @@ public:
         frameBdTurbL = frameBdTurbR = 0.0f;
         frameInjExcite = 0.0f;
         cabinTurbLpL = cabinTurbLpR = 0.0f;
+        uTpSmoothL = uTpSmoothR = 0.0f;
         std::memset(exhJitterBuf, 0, sizeof(exhJitterBuf));
         exhJitterIdx = 0;
         eddyLp1[0] = eddyLp1[1] = 0.0f;
@@ -3688,17 +3689,18 @@ public:
 
         if (updateTurbCoeffs) {
             float invDTp = 1.0f / dTpF;
-            float fEddyL = std::clamp(0.75f * uTpL * invDTp, 180.0f, 1650.0f);
-            float aEddyL = std::clamp(static_cast<float>(TWO_PI * DT) * fEddyL, 0.005f, 0.12f);
+            float eddyMs = std::min(cfg.eddyJitterMs, 0.055f);
+            float fEddyL = std::clamp(0.14f * uTpL * invDTp, 18.0f, 160.0f);
+            float aEddyL = std::clamp(static_cast<float>(TWO_PI * DT) * fEddyL, 0.0012f, 0.011f);
             cachedEddyAlpha[0] = aEddyL;
             cachedEddyDrive[0] = std::sqrt(3.0f / aEddyL);
-            cachedEddyDepth[0] = cfg.eddyJitterMs * 96.0f * std::clamp(maTpL * (1.0f / 0.24f), 0.08f, 1.0f);
+            cachedEddyDepth[0] = eddyMs * 96.0f * std::clamp(maTpL * (1.0f / 0.24f), 0.08f, 1.0f);
             if (rIdx != 0) {
-                float fEddyR = std::clamp(0.75f * uTpR * invDTp, 180.0f, 1650.0f);
-                float aEddyR = std::clamp(static_cast<float>(TWO_PI * DT) * fEddyR, 0.005f, 0.12f);
+                float fEddyR = std::clamp(0.14f * uTpR * invDTp, 18.0f, 160.0f);
+                float aEddyR = std::clamp(static_cast<float>(TWO_PI * DT) * fEddyR, 0.0012f, 0.011f);
                 cachedEddyAlpha[1] = aEddyR;
                 cachedEddyDrive[1] = std::sqrt(3.0f / aEddyR);
-                cachedEddyDepth[1] = cfg.eddyJitterMs * 96.0f * std::clamp(maTpR * (1.0f / 0.24f), 0.08f, 1.0f);
+                cachedEddyDepth[1] = eddyMs * 96.0f * std::clamp(maTpR * (1.0f / 0.24f), 0.08f, 1.0f);
             }
         }
 
@@ -3718,7 +3720,7 @@ public:
                 eddyLp2[ch] += aEddy * (eddyLp1[ch] - eddyLp2[ch]);
                 float eddyNorm = eddyLp2[ch] / (1.0f + 0.5f * std::abs(eddyLp2[ch]));
                 float dTarget = 1.5f + cachedEddyDepth[ch] * (1.0f + eddyNorm);
-                float dDelta = std::clamp(dTarget - eddyDelayPrev[ch], -0.28f, 0.28f);
+                float dDelta = std::clamp(dTarget - eddyDelayPrev[ch], -0.025f, 0.025f);
                 dSamp = std::clamp(eddyDelayPrev[ch] + dDelta, 1.5f, 26.0f);
                 eddyDelayPrev[ch] = dSamp;
             }
@@ -3875,8 +3877,8 @@ public:
                 float pipe2 = surgePipeSvf2.stepBandpass(excite, fPipe2, 3.2f, static_cast<float>(SIM_RATE_HZ));
                 float chopDrive = 0.016f * uRev * randSigned() * std::sqrt(static_cast<float>(SIM_RATE_HZ) / (static_cast<float>(PI) * fChop / 0.85f));
                 float chop  = surgeChopSvf.stepBandpass(chopDrive, fChop, 0.85f, static_cast<float>(SIM_RATE_HZ));
-                float rawSurge = surgeChopLp4.step(3.40f * pipe1 + 1.80f * pipe2 + 1.25f * chop);
-                surgeSig = rawSurge / (1.0f + 1.15f * std::abs(rawSurge));
+                float preSurge = 3.40f * pipe1 + 1.80f * pipe2 + 1.25f * chop;
+                surgeSig = surgeChopLp4.step(preSurge / (1.0f + 1.15f * std::abs(preSurge)));
             } else {
                 float pipe1 = surgePipeSvf1.stepBandpass(0.0f, 720.0f, 4.6f, static_cast<float>(SIM_RATE_HZ));
                 float pipe2 = surgePipeSvf2.stepBandpass(0.0f, 1280.0f, 3.2f, static_cast<float>(SIM_RATE_HZ));
@@ -4097,7 +4099,6 @@ public:
         {
             const int rIdx = (cfg.singleExitExhaust || !cfg.dualBankExhaust) ? 0 : 1;
             const float dispGain = cachedDispGain;
-            const float exhCal = cfg.hasTurbo ? 2.10f : 1.00f;
             const float cAmbF = static_cast<float>(env.speedOfSoundMs());
             const float invCAmb = 1.0f / std::max(cAmbF, 260.0f);
             const float rhoRel = static_cast<float>(env.airDensityKgM3()) * (1.0f / 1.2041f);
@@ -4105,8 +4106,11 @@ public:
             const double rpm = std::max(0.0, omega * 60.0 / TWO_PI);
             const double effRed = effectiveRedlineRpm(ctrl);
             const float rpmFrac = static_cast<float>(std::clamp((rpm - cfg.idleRpm) / std::max(effRed - cfg.idleRpm, 1000.0), 0.0, 1.0));
-            const float uTpL = std::abs(pipes.exhTailpipes[0].u[32]);
-            const float uTpR = std::abs(pipes.exhTailpipes[rIdx].u[32]);
+            constexpr float uTpAlpha = static_cast<float>((1.0 / AUDIO_RATE_HZ) / 0.012);
+            uTpSmoothL += uTpAlpha * (std::abs(pipes.exhTailpipes[0].u[32]) - uTpSmoothL);
+            uTpSmoothR += uTpAlpha * (std::abs(pipes.exhTailpipes[rIdx].u[32]) - uTpSmoothR);
+            const float uTpL = uTpSmoothL;
+            const float uTpR = (rIdx == 0) ? uTpSmoothL : uTpSmoothR;
             const float maTpL = uTpL * invCAmb;
             const float maTpR = uTpR * invCAmb;
             const bool dualSnorkels = (!cfg.singleIntakePlenum && cfg.dualBankExhaust) || (cfg.singleIntakePlenum && cfg.isITB && cfg.dualBankExhaust);
@@ -4128,7 +4132,7 @@ public:
 
             float bdL_in = 0.5f * frameBdTurbL;
             float bdR_in = 0.5f * frameBdTurbR;
-            if (rIdx == 0) {
+            if (rIdx == 0 || cfg.mergeExhaustAtMuffler) {
                 float mergedBd = cfg.dualBankExhaust ? (0.7071f * (bdL_in + bdR_in)) : bdL_in;
                 bdL_in = bdR_in = mergedBd;
             }
@@ -4138,15 +4142,17 @@ public:
             float bdRawL = blowdownSvfL.stepCachedBandpass(randSigned() * blowdownSvfL.cNorm * (bdL_in * bdScale));
             float bdRawR = (rIdx == 0) ? bdRawL : blowdownSvfR.stepCachedBandpass(randSigned() * blowdownSvfR.cNorm * (bdR_in * bdScale));
 
-            float maTpL2 = maTpL * maTpL;
-            float maTpR2 = maTpR * maTpR;
+            float maEffL = maTpL / (1.0f + 1.45f * maTpL);
+            float maEffR = maTpR / (1.0f + 1.45f * maTpR);
+            float maEffL2 = maEffL * maEffL;
+            float maEffR2 = maEffR * maEffR;
             float rmbGate = cfg.blowdownTurbScale * (cfg.hasActiveExhaust ? (0.06f + 0.94f * exhaustValveOpen) : 1.0f);
-            float rumbleL = rumbleSvfL.stepCachedBandpass(randSigned() * rumbleSvfL.cNorm * (0.45f * dispGain * exhCal * rmbGate * rhoRel * maTpL2));
-            float rumbleR = (rIdx == 0) ? rumbleL : rumbleSvfR.stepCachedBandpass(randSigned() * rumbleSvfR.cNorm * (0.45f * dispGain * exhCal * rmbGate * rhoRel * maTpR2));
+            float rumbleL = rumbleSvfL.stepCachedBandpass(randSigned() * rumbleSvfL.cNorm * (0.45f * dispGain * rmbGate * rhoRel * maEffL2));
+            float rumbleR = (rIdx == 0) ? rumbleL : rumbleSvfR.stepCachedBandpass(randSigned() * rumbleSvfR.cNorm * (0.45f * dispGain * rmbGate * rhoRel * maEffR2));
 
             float jetGate = cfg.blowdownTurbScale * (cfg.hasActiveExhaust ? (0.05f + 0.95f * exhaustValveOpen) : 1.0f);
-            float jetGainL = dispGain * exhCal * jetGate * rhoRel * (0.24f * maTpL2 + 0.78f * maTpL2 * maTpL);
-            float jetGainR = dispGain * exhCal * jetGate * rhoRel * (0.24f * maTpR2 + 0.78f * maTpR2 * maTpR);
+            float jetGainL = dispGain * jetGate * rhoRel * (0.24f * maEffL2 + 0.78f * maEffL2 * maEffL);
+            float jetGainR = dispGain * jetGate * rhoRel * (0.24f * maEffR2 + 0.78f * maEffR2 * maEffR);
             float jetRawL = jetSvfL.stepCachedBandpass(randSigned() * jetSvfL.cNorm * jetGainL);
             float jetRawR = (rIdx == 0) ? jetRawL : jetSvfR.stepCachedBandpass(randSigned() * jetSvfR.cNorm * jetGainR);
 

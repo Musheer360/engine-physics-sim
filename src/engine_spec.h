@@ -150,9 +150,9 @@ struct GearboxSpec {
     float rolloverMaxRpm       = 1500.0f; // RPM above which countershaft rollover fades out
     float rolloverLugScale     = 0.0f;    // Low-RPM high-gear lugging rollover factor (F7: 0.85, F1: 0.40)
     float floaterChatterGain   = 0.0f;    // Dry twin-plate floater chatter (F7: 0.012, F8: 0.016)
-    std::array<float, 4> rollFreqHz = { 455, 1315, 2245, 3260 };
-    std::array<float, 4> rollQ      = { 2.6f, 5.5f, 6.0f, 5.0f }; // Broadband formants (Q <= 6.5 -> ZERO verify_audio spurs!)
-    std::array<float, 4> rollW      = { 0.35f, 0.45f, 0.50f, 0.20f };
+    std::array<float, 4> rollFreqHz = { 495, 1260, 2140, 3100 };
+    std::array<float, 4> rollQ      = { 2.1f, 2.6f, 2.5f, 2.4f }; // Oil-film damped housing modes (ZERO tinny foil buzz!)
+    std::array<float, 4> rollW      = { 0.72f, 0.22f, 0.05f, 0.015f };
 
     // T6: Driveline Backlash Deadband & Torque-Reversal Thud
     double lashDeadbandRad     = 0.020;   // Half-width theta_max (rad) at driveshaft/output
@@ -609,8 +609,8 @@ inline EngineConfig makePorscheGT3_992() {
     e.exhCatResistance = 28.0f;
     e.xPipeArea = 0.00080f;
     e.exhBankLenOffset = 0.022f;
-    e.blowdownTurbScale = 1.55f;
-    e.eddyJitterMs = 0.175f;
+    e.blowdownTurbScale = 0.65f;
+    e.eddyJitterMs = 0.050f;
 
     e.idleRpm = 850.0;
     e.iacvInit = 0.314;
@@ -676,13 +676,13 @@ inline EngineConfig makePorscheGT3_992() {
         g.torqueRefDriveNm = 360.0f; g.torqueRefCoastNm = 95.0f;
         g.gearCaseLpHz = 4400.0f; g.diffCaseLpHz = 3800.0f;
         g.rolloverGain = 0.016f; g.rolloverMaxRpm = 1500.0f; g.rolloverLugScale = 0.40f;
-        g.rollFreqHz = { 440.0f, 1280.0f, 2180.0f, 3150.0f };
-        g.rollQ      = { 2.6f, 5.5f, 6.0f, 5.0f };
-        g.rollW      = { 0.35f, 0.45f, 0.50f, 0.22f };
+        g.rollFreqHz = { 490.0f, 1240.0f, 2140.0f, 3100.0f };
+        g.rollQ      = { 2.1f, 2.6f, 2.5f, 2.4f };
+        g.rollW      = { 0.72f, 0.22f, 0.05f, 0.015f };
         g.lashDeadbandRad = 0.0096; g.lashDeadzoneNm = 24.0;
         g.lashGain = 0.28f; g.lashLoHz = 95.0f; g.lashLoQ = 3.2f; g.lashHiHz = 580.0f; g.lashHiQ = 3.5f; g.lashHiFrac = 0.20f;
         g.wShiftCabin   = { 0.04f, 1.00f, 0.12f, 0.15f };
-        g.wGearUnder    = { 0.26f, 0.85f, 0.72f, 0.50f };
+        g.wGearUnder    = { 0.05f, 0.85f, 0.72f, 0.50f };
         g.wTunnelBypass = { 0.00f, 0.45f, 0.00f, 0.00f };
         g.wDiffOrChain  = { 0.30f, 0.85f, 0.55f, 0.52f };
         g.wLash         = { 0.18f, 1.00f, 0.40f, 0.30f };
@@ -820,8 +820,8 @@ inline EngineConfig makeToyotaSupra_2JZGTE() {
     e.xPipeArea = 0.00320f;
     e.exhBankLenOffset = 0.045f; // Unequal front/rear twin-turbo downpipe legs -> authentic 1.5x sequential warmth!
     e.mufflerHfBypass = 0.72f;
-    e.blowdownTurbScale = 1.55f;
-    e.eddyJitterMs = 0.175f;
+    e.blowdownTurbScale = 1.15f;
+    e.eddyJitterMs = 0.050f;
 
     e.idleRpm = 720.0;
     e.iacvInit = 0.408; // Holds exact 720 +/- 12 RPM warm idle (fixes 638 RPM sag!)
@@ -890,16 +890,16 @@ inline EngineConfig makeToyotaSupra_2JZGTE() {
         g.diffDriveGain = 0.0028f; g.diffCoastGain = 0.0042f; g.diffH2Frac = 0.22f;
         g.torqueRefDriveNm = 340.0f; g.torqueRefCoastNm = 85.0f;
         g.gearCaseLpHz = 3200.0f; g.diffCaseLpHz = 2800.0f;
-        g.rolloverGain = 0.0055f; g.highBoostRolloverMult = 7.2f;
+        g.rolloverGain = 0.0055f; g.highBoostRolloverMult = 4.8f;
         g.rolloverMaxRpm = 1450.0f; g.rolloverLugScale = 0.55f;
-        g.rollFreqHz = { 455.0f, 1315.0f, 2245.0f, 3260.0f };
-        g.rollQ      = { 2.6f, 5.5f, 6.0f, 5.0f };
-        g.rollW      = { 0.38f, 0.48f, 0.52f, 0.22f };
+        g.rollFreqHz = { 510.0f, 1280.0f, 2200.0f, 3200.0f };
+        g.rollQ      = { 2.1f, 2.6f, 2.5f, 2.4f };
+        g.rollW      = { 0.74f, 0.22f, 0.05f, 0.015f };
         g.lashDeadbandRad = 0.0200; g.lashDeadzoneNm = 22.0;
         g.lashGain = 0.22f; g.highBoostLashMult = 1.75f;
         g.lashLoHz = 102.0f; g.lashLoQ = 3.2f; g.lashHiHz = 580.0f; g.lashHiQ = 3.5f; g.lashHiFrac = 0.18f;
         g.wShiftCabin   = { 0.12f, 1.00f, 0.35f, 0.38f };
-        g.wGearUnder    = { 0.20f, 0.75f, 1.05f, 0.52f };
+        g.wGearUnder    = { 0.05f, 0.75f, 1.05f, 0.52f };
         g.wTunnelBypass = { 0.00f, 0.25f, 0.00f, 0.00f };
         g.wDiffOrChain  = { 0.78f, 0.55f, 0.12f, 0.50f };
         g.wLash         = { 0.62f, 0.95f, 0.32f, 0.55f };
@@ -1038,8 +1038,8 @@ inline EngineConfig makeSuzukiHayabusa_Gen3() {
     e.exhCatResistance = 54.0f;     // Two-stage Euro 5 triple catalysts
     e.xPipeArea = 0.00190f;
     e.mufflerHfBypass = 0.38f;
-    e.blowdownTurbScale = 1.55f;
-    e.eddyJitterMs = 0.135f;
+    e.blowdownTurbScale = 0.62f;
+    e.eddyJitterMs = 0.042f;
 
     e.idleRpm = 1150.0;
     e.iacvInit = 0.308;
@@ -1264,7 +1264,7 @@ inline EngineConfig makeMarutiSwift_K12N() {
     e.xPipeArea = 0.00250f;
     e.mufflerHfBypass = 0.00f;
     e.blowdownTurbScale = 0.04f;
-    e.eddyJitterMs = 0.070f;
+    e.eddyJitterMs = 0.035f;
     e.injectorsPerCyl = 2;           // Authentic Suzuki K12N DualJet 2x EFI solenoid injectors/cyl!
 
     e.idleRpm = 750.0;
@@ -1314,7 +1314,7 @@ inline EngineConfig makeMarutiSwift_K12N() {
         g.zFdPinionAlt = 16; g.zFdRingAlt = 75;
         g.primaryRatio = 1.0; g.dropRatio = 1.0;
         g.inputShaftInertia = 0.0022; g.inputChurnDrag = 0.012; g.impactRefEnergyJ = 1.2;
-        g.shiftGapSec = 0.050f; g.shiftGapN1Sec = 0.050f;
+        g.shiftGapSec = 0.050f; g.shiftGapN1Sec = 0.058f;
         g.shiftPulseWidthLoMs = 1.6f; g.shiftPulseWidthHiMs = 0.65f;
         g.shiftBusGain = 0.088f; g.shiftS2Boost = 1.18f; g.shiftCabinFrac = 0.96f;
         g.cableRustleGain = 0.0055f;
@@ -1477,8 +1477,8 @@ inline EngineConfig makeRoyalEnfield_650() {
     e.exhCatResistance = 50.0f;      // Realistic BS6 twin catalyst flow
     e.xPipeArea = 0.00018f;          // High-damped under-engine H-pipe: preserves 1.0x punch & cancels 2.0x!
     e.mufflerHfBypass = 0.42f;
-    e.blowdownTurbScale = 1.25f;
-    e.eddyJitterMs = 0.150f;
+    e.blowdownTurbScale = 0.55f;
+    e.eddyJitterMs = 0.048f;
 
     e.idleRpm = 1200.0;
     e.iacvInit = 0.560;
@@ -1699,8 +1699,8 @@ inline EngineConfig makeHeroSplendor_100() {
     e.exhCatResistance = 24.0f;      // Low-loss BS6 commuter cat (restores exact 8.02 PS & >76.2 km/h top speed!)
     e.xPipeArea = 0.0f;
     e.mufflerHfBypass = 0.13f;
-    e.blowdownTurbScale = 0.14f;
-    e.eddyJitterMs = 0.145f;
+    e.blowdownTurbScale = 0.12f;
+    e.eddyJitterMs = 0.045f;
 
     e.idleRpm = 1400.0;
     e.iacvInit = 0.372; // Exact equilibrium idle air (~1,400 RPM warm idle!)
@@ -1933,8 +1933,8 @@ inline EngineConfig makeDodgeHellcat_62V8() {
     e.exhCatResistance = 42.0f;
     e.xPipeArea = 0.00045f; // Balanced SRT X-pipe: preserves rich 1.5x/2.5x/4.5x cross-plane V8 burble + 4x thunder!
     e.exhBankLenOffset = 0.065f;
-    e.blowdownTurbScale = 0.28f;
-    e.eddyJitterMs = 0.140f;
+    e.blowdownTurbScale = 0.24f;
+    e.eddyJitterMs = 0.048f;
 
     e.idleRpm = 660.0;
     e.iacvInit = 0.376;
@@ -2005,15 +2005,15 @@ inline EngineConfig makeDodgeHellcat_62V8() {
         g.diffDriveGain = 0.0115f; g.diffCoastGain = 0.0235f; g.diffH2Frac = 0.28f;
         g.torqueRefDriveNm = 650.0f; g.torqueRefCoastNm = 145.0f;
         g.gearCaseLpHz = 3800.0f; g.diffCaseLpHz = 2600.0f;
-        g.rolloverGain = 0.038f; g.rolloverMaxRpm = 1450.0f; g.rolloverLugScale = 0.85f;
+        g.rolloverGain = 0.022f; g.rolloverMaxRpm = 1450.0f; g.rolloverLugScale = 0.85f;
         g.floaterChatterGain = 0.012f;
-        g.rollFreqHz = { 420.0f, 1240.0f, 2120.0f, 3050.0f };
-        g.rollQ      = { 2.6f, 5.2f, 5.8f, 4.8f };
-        g.rollW      = { 0.42f, 0.48f, 0.45f, 0.20f };
+        g.rollFreqHz = { 485.0f, 1210.0f, 2080.0f, 3000.0f };
+        g.rollQ      = { 2.1f, 2.6f, 2.5f, 2.4f };
+        g.rollW      = { 0.74f, 0.22f, 0.05f, 0.015f };
         g.lashDeadbandRad = 0.0190; g.lashDeadzoneNm = 32.0;
         g.lashGain = 0.34f; g.lashLoHz = 105.0f; g.lashLoQ = 3.2f; g.lashHiHz = 305.0f; g.lashHiQ = 3.5f; g.lashHiFrac = 0.22f;
         g.wShiftCabin   = { 0.08f, 1.00f, 0.22f, 0.28f };
-        g.wGearUnder    = { 0.20f, 0.82f, 0.92f, 0.50f };
+        g.wGearUnder    = { 0.05f, 0.82f, 0.92f, 0.50f };
         g.wTunnelBypass = { 0.00f, 0.20f, 0.00f, 0.00f };
         g.wDiffOrChain  = { 0.90f, 0.82f, 0.10f, 0.58f };
         g.wLash         = { 0.85f, 0.92f, 0.24f, 0.62f };
@@ -2173,8 +2173,8 @@ inline EngineConfig makeLamborghiniAventador_SVJ() {
     e.exhCatResistance = 24.0f;      // Low-backpressure SVJ motorsport catalysts
     e.xPipeArea = 0.00300f;
     e.exhBankLenOffset = 0.036f;
-    e.blowdownTurbScale = 0.65f;
-    e.eddyJitterMs = 0.155f;
+    e.blowdownTurbScale = 0.56f;
+    e.eddyJitterMs = 0.045f;
 
     e.idleRpm = 850.0;
     e.iacvInit = 0.352;
@@ -2249,14 +2249,14 @@ inline EngineConfig makeLamborghiniAventador_SVJ() {
         g.frontBevelDriveGain = 0.0058f; g.frontBevelCoastGain = 0.0110f;
         g.torqueRefDriveNm = 540.0f; g.torqueRefCoastNm = 130.0f;
         g.gearCaseLpHz = 4400.0f; g.diffCaseLpHz = 3800.0f;
-        g.rolloverGain = 0.014f; g.rolloverMaxRpm = 1450.0f; g.floaterChatterGain = 0.016f;
-        g.rollFreqHz = { 430.0f, 1290.0f, 2200.0f, 3180.0f };
-        g.rollQ      = { 2.6f, 5.4f, 6.0f, 4.8f };
-        g.rollW      = { 0.35f, 0.46f, 0.48f, 0.22f };
+        g.rolloverGain = 0.012f; g.rolloverMaxRpm = 1450.0f; g.floaterChatterGain = 0.016f;
+        g.rollFreqHz = { 490.0f, 1260.0f, 2160.0f, 3120.0f };
+        g.rollQ      = { 2.1f, 2.6f, 2.5f, 2.4f };
+        g.rollW      = { 0.72f, 0.22f, 0.05f, 0.015f };
         g.lashDeadbandRad = 0.0160; g.lashDeadzoneNm = 28.0;
         g.lashGain = 0.30f; g.lashLoHz = 102.0f; g.lashLoQ = 3.0f; g.lashHiHz = 420.0f; g.lashHiQ = 3.5f; g.lashHiFrac = 0.20f;
         g.wShiftCabin   = { 0.16f, 1.00f, 0.55f, 0.36f };
-        g.wGearUnder    = { 0.15f, 0.30f, 0.75f, 0.45f };
+        g.wGearUnder    = { 0.05f, 0.30f, 0.75f, 0.45f };
         g.wTunnelBypass = { 0.00f, 0.88f, 0.00f, 0.00f };
         g.wDiffOrChain  = { 0.22f, 0.25f, 0.50f, 0.52f };
         g.wLash         = { 0.20f, 1.00f, 0.42f, 0.35f };

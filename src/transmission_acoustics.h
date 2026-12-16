@@ -244,6 +244,7 @@ struct TransmissionAcoustics {
     TxModal48k     rollMode[4];
     SmoothPulse48k pulseRoll;
     float prevAcT = 0.0f;
+    float rollPeakAcT = 0.0f;
     float rollCooldown = 0.0f;
     float rollCurAmp = 0.0f;
     float floatCooldown = 0.0f;
@@ -365,6 +366,7 @@ struct TransmissionAcoustics {
         }
         pulseRoll.reset();
         prevAcT = 0.0f;
+        rollPeakAcT = 0.0f;
         rollCooldown = 0.0f;
         rollCurAmp = 0.0f;
         floatCooldown = 0.0f;
@@ -884,15 +886,17 @@ struct TransmissionAcoustics {
             const float hbMult = (gb.smfInHighBoost && highBoostMode) ? gb.highBoostRolloverMult : 1.0f;
             const float totalGate = (neutGate + lugGate) * spinGate * rpmGate;
 
+            rollPeakAcT = std::max(rollPeakAcT, std::abs(acT));
             if (rollCooldown > 0.0f) rollCooldown -= static_cast<float>(DT48);
-            bool zeroCross = (prevAcT * acT <= 0.0f) && (std::abs(acT - prevAcT) > 0.5f);
-            if (totalGate > 0.01f && rollCooldown <= 0.0f && (zeroCross || std::abs(acT) > 4.0f)) {
-                float jitterAmp = 0.60f + 0.80f * std::abs(randSigned());
-                float refScale = std::clamp(std::abs(acT) / std::max(gb.torqueRefDriveNm * 0.08f, 3.0f), 0.45f, 1.45f);
-                rollCurAmp = gb.rolloverGain * hbMult * surgeBoost * totalGate * jitterAmp * refScale * 12.0f;
-                pulseRoll.trigger(0.65f, std::min(rollCurAmp, 1.15f));
-                // Stochastic spacing (~3.2..7.5 ms) prevents fixed-period buzz or FFT spurs!
-                rollCooldown = 0.0032f + 0.0043f * std::abs(randSigned());
+            bool zeroCross = (prevAcT * acT <= 0.0f) && (rollPeakAcT > 2.5f);
+            if (totalGate > 0.01f && rollCooldown <= 0.0f && zeroCross) {
+                float jitterAmp = 0.65f + 0.70f * std::abs(randSigned());
+                float refScale = std::clamp(rollPeakAcT / std::max(gb.torqueRefDriveNm * 0.08f, 3.0f), 0.45f, 1.45f);
+                rollCurAmp = gb.rolloverGain * hbMult * surgeBoost * totalGate * jitterAmp * refScale * 3.0f;
+                pulseRoll.trigger(2.5f, std::min(rollCurAmp, 1.15f));
+                // Stochastic oil-film backlash bounce spacing (~10..20 ms) prevents buzzing rattle & FFT spurs
+                rollCooldown = 0.010f + 0.010f * std::abs(randSigned());
+                rollPeakAcT = 0.0f;
             }
             prevAcT = acT;
 
@@ -913,7 +917,7 @@ struct TransmissionAcoustics {
             if (pRoll != 0.0f || floatExc != 0.0f ||
                 !rollMode[0].isSilent() || !rollMode[1].isSilent() ||
                 !rollMode[2].isSilent() || !rollMode[3].isSilent()) {
-                float rDrive = pRoll * (0.55f + 0.90f * randSigned());
+                float rDrive = pRoll * (0.72f + 0.45f * randSigned());
                 rollOut = rollMode[0].step(rDrive * gb.rollW[0])
                         + rollMode[1].step((rDrive + floatExc) * gb.rollW[1])
                         + rollMode[2].step((rDrive + 0.8f * floatExc) * gb.rollW[2])
