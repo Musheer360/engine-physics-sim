@@ -40,7 +40,9 @@ python -m ziglang c++ -std=c++20 -O3 -mavx2 -mfma -DNDEBUG -Wall -Wextra -Wno-un
 .\validate_physics.exe
 ```
 
-## Driving and damage
+## Driving, gearboxes and damage
+
+Each of the eight vehicles models its real OEM transmission architecture (`src/transmission_acoustics.h` & `src/engine_spec.h`) with zero static assets: exact gear/head/drop/hypoid/sprocket tooth counts, per-gear & coast-flank decel mesh whine, enclosed chaincase acoustics (`Splendor`), temperature-dependent Petrov wet-clutch oil drag (`N → 1` clunk on `Hayabusa`, `RE 650`, `Splendor`), two-stage mechanical shift linkages & synchro chirps (`GT3 GC4.90`, `Supra V160`, `Hellcat TR-6060`, `Swift 5MT`), neutral countershaft rollover chatter (silencing when the clutch is pressed; Stage-2 SMF vs Stock DMF on `Supra`), 1-DOF driveline backlash thud, and clutchless **50 ms Corsa ISR hydraulic tunnel slam + WOT spark-cut shotgun crack** on `Aventador SVJ` plus **48 ms bidirectional S.I.R.S. quickshifter** on rolling shifts for `Hayabusa`.
 
 Auto Drive starts cold with ignition off, cranks, settles into a 2.8 s neutral idle, performs two crisp neutral rev blips with lift-off decay, settles back to idle for 1.8 s, launches hard, pulls every gear right to ~97% redline and top gear deep toward real Vmax/governor, holds for four seconds, then brakes firmly with aggressive heel-toe rev-matched downshifts back to neutral. Dyno Hold, Dyno Sweep and Auto Drive protect against new damage. The dyno overlay uses stock reference points in both boost modes.
 
@@ -53,7 +55,7 @@ In Free Rev and Drive Manual, damage is enabled by default. Press **D** (or clic
 | **`F1` – `F8`** (or click top cards) | Switch Engine (`GT3` / `Supra 2JZ` / `Hayabusa` / `Swift K12N` / `RE 650` / `Splendor` / `Hellcat V8` / `SVJ V12`) |
 | **`SPACE` / `W` / `Up`** (or drag bar) | Throttle pedal |
 | **`S` / `Down`** (or drag bar) | Brake pedal |
-| **`C` / `Shift`** (or drag bar) | Clutch pedal (hold `>55%` to shift in `CLUTCH: MANUAL`) |
+| **`C` / `Shift`** (or drag bar) | Clutch pedal (hold `>55%` to shift in `CLUTCH: MANUAL`; clutchless on `F8 SVJ ISR` and rolling `F3 Hayabusa` quickshifts) |
 | **`E` / `Q`** or **`1`–`7`**, **`N` / `0`** | Shift Up / Down / Direct Gear (`1`–`7` on SVJ) / Neutral |
 | **`A`** (or **`AUTO DRIVE`** button) | Start real-life Cold-Start Auto Drive (`Off -> Ign -> Starter -> N -> Max -> Hold -> N`) |
 | **`Tab`** | Cycle modes (`Free Rev` / `Drive Manual` / `Auto Drive` / `Dyno Hold`) |

@@ -9,6 +9,7 @@
 #include "thermodynamics.h"
 #include "gas_dynamics_1d.h"
 #include "acoustic_convolver.h"
+#include "transmission_acoustics.h"
 
 namespace gt3 {
 
@@ -736,10 +737,28 @@ public:
     double prevThrottleCmd = 0.0;
     double targetIdleRpmLive = 850.0;
     double autoBlipTimer = 0.0;
+    double manualAutoBlipTargetRpm = 0.0;
     double shiftGrindTimer = 0.0;
-    double shiftClickTimer = 0.0;
+    double shiftSparkCutTimer = 0.0; // Strictly separate from revLimiterCut!
     float  grindPhase = 0.0f;
     int    prevGear = 0;
+
+    // 1:1 Gearbox & Shifting FSM + Transmission Acoustics Engine (48 kHz)
+    TransmissionAcoustics tx{};
+    bool   manualShiftActive = false;
+    int    manualShiftFrom = 0;
+    int    manualShiftTo = 0;
+    double manualShiftTimer = 0.0;
+    double manualShiftDur = 0.0;
+    bool   manualShiftSwapped = false;
+    bool   manualShiftIsQs = false;
+    double manualShiftBlipTarget = 0.0;
+    bool   autoShiftSparkFired = false;
+    uint64_t simTicksSinceReset = 0;
+    int    prevTxGear = 0;
+    int    txPendingTargetGear = -1;
+    double lastClutchSlipTorque = 0.0;
+    double lastInstBrakeT = 0.0;
 
     // Dyno Sweep State
     bool   dynoSweepActive = false;
@@ -821,12 +840,8 @@ public:
     DcBlockerHP2 dcBlockL, dcBlockR;          // 2nd-order 6.0 Hz Butterworth double-precision DC blocker
     float cabinLpL = 0.0f, cabinLpR = 0.0f;
     float gearPhase = 0.0f;
-    float primaryGearPhase = 0.0f;
-    float primaryGearSubPhase = 0.0f;
-    float toothRoughLp = 0.0f;
     float starterNoiseLp = 0.0f;
     float starterWhirLp = 0.0f;
-    ModalResonator shiftClickMode;            // Damped mechanical shift-fork detent modal resonator
     uint32_t rngState = 0x99267301u;
 
     // Live Telemetry Trace Buffers
@@ -975,10 +990,23 @@ public:
         starterWhirLp = 0.0f;
         overrunBurbleTimer = 0.0;
         autoBlipTimer = 0.0;
+        manualAutoBlipTargetRpm = 0.0;
         shiftGrindTimer = 0.0;
-        shiftClickTimer = 0.0;
+        shiftSparkCutTimer = 0.0;
         grindPhase = 0.0f;
         prevGear = 0;
+        manualShiftActive = false;
+        manualShiftFrom = manualShiftTo = 0;
+        manualShiftTimer = manualShiftDur = 0.0;
+        manualShiftSwapped = manualShiftIsQs = false;
+        manualShiftBlipTarget = 0.0;
+        autoShiftSparkFired = false;
+        simTicksSinceReset = 0;
+        prevTxGear = 0;
+        txPendingTargetGear = -1;
+        lastClutchSlipTorque = 0.0;
+        lastInstBrakeT = 0.0;
+        tx.reset(cfg, startRunning, omega);
         dynoSweepActive = false;
         dynoSweepStartRpm = 1700.0;
         dynoSweepSettleTimer = 0.0;
@@ -1242,11 +1270,6 @@ public:
         dcBlockL.reset(); dcBlockR.reset();
         cabinLpL = cabinLpR = 0.0f;
         gearPhase = 0.0f;
-        primaryGearPhase = 0.0f;
-        primaryGearSubPhase = 0.0f;
-        toothRoughLp = 0.0f;
-        shiftClickMode.configure(1450.0f, 4.5f, static_cast<float>(SIM_RATE_HZ));
-        shiftClickMode.reset();
 
         for (int b = 0; b < TelemetrySnapshot::TRACE_BINS; ++b) {
             auto kin = computeKinematics(cfg, (b * 2.0) * DEG2RAD);
@@ -1346,7 +1369,7 @@ public:
                     autoBrake = 0.0;
                     if (autoPhaseTimer >= 0.70) {
                         autoIgnition = true;
-                        shiftClickTimer = 0.032; // subtle ignition key / relay click
+                        tx.triggerIgnitionRelay(); // subtle ignition key / ECU relay tick (never gearbox clunk!)
                         autoDrivePhase = AutoDrivePhase::IgnitionOn;
                         autoPhaseTimer = 0.0;
                     }
@@ -1460,20 +1483,23 @@ public:
                     break;
                 }
                 case AutoDrivePhase::LaunchPrep: {
-                    // Stage 7: Clutch in, click into 1st gear at 0.14s, build crisp sporty launch RPM!
+                    // Stage 7: Clutch in at warm idle, click cleanly into 1st at 0.12s (hear N->1 clunk!), then build launch RPM!
                     autoIgnition = true;
                     autoStarterCrank = false;
                     autoClutch = 1.0;
                     autoBrake = 0.0;
-                    if (autoGear == 0 && autoPhaseTimer >= 0.14) {
+                    if (autoGear == 0 && autoPhaseTimer >= 0.12) {
                         autoGear = 1;
-                        shiftClickTimer = 0.055;
                     }
-                    double effRed = effectiveRedlineRpm(effCtrl);
-                    double launchRpm = cfg.idleRpm + (effRed - cfg.idleRpm) * 0.42;
-                    double err = launchRpm - rpm;
-                    autoThrottle = std::clamp(0.22 + err * 0.00050, 0.06, 0.72);
-                    if (autoPhaseTimer >= 0.72 && rpm >= cfg.idleRpm * 1.45) {
+                    if (autoPhaseTimer < 0.24) {
+                        autoThrottle = 0.0;
+                    } else {
+                        double effRed = effectiveRedlineRpm(effCtrl);
+                        double launchRpm = cfg.idleRpm + (effRed - cfg.idleRpm) * 0.42;
+                        double err = launchRpm - rpm;
+                        autoThrottle = std::clamp(0.22 + err * 0.00050, 0.06, 0.72);
+                    }
+                    if (autoPhaseTimer >= 0.78 && rpm >= cfg.idleRpm * 1.45) {
                         autoDrivePhase = AutoDrivePhase::Launching;
                         autoPhaseTimer = 0.0;
                     }
@@ -1513,12 +1539,15 @@ public:
                             autoDrivePhase = AutoDrivePhase::ShiftUp;
                             autoPhaseTimer = 0.0;
                             autoShiftDone = false;
+                            autoShiftSparkFired = false;
                         }
                     } else {
                         // In Top Gear: genuinely push all the way toward real top speed / governor / 94.5% redline!
+                        // Require >=0.50s settled & clutchLocked so lightning-fast 50ms ISR/QS shifts don't trip 94.5% before crank syncs!
+                        bool hitTopRpm = (autoPhaseTimer >= 0.50 && clutchLocked && rpm >= effRed * 0.945);
                         bool nearGov = (cfg.speedGovernorKmh > 0.0 && vehicleSpeed * 3.6 >= cfg.speedGovernorKmh - 2.0);
                         bool aeroPlateau = (autoPhaseTimer >= 9.0 && vehAccelSmooth < 0.08);
-                        if (rpm >= effRed * 0.945 || nearGov || aeroPlateau || autoPhaseTimer >= 20.0) {
+                        if (hitTopRpm || nearGov || aeroPlateau || autoPhaseTimer >= 20.0) {
                             autoHoldTargetSpeed = vehicleSpeed;
                             holdIntegral = 0;
                             autoDrivePhase = AutoDrivePhase::TopGearHold;
@@ -1528,25 +1557,70 @@ public:
                     break;
                 }
                 case AutoDrivePhase::ShiftUp: {
-                    // Authentic 190ms crisp spirited manual shift: throttle lift + clutch -> click gear+1 -> clutch out + WOT!
+                    // Architecture-adaptive upshift: 52 ms F8 ISR Corsa flat-shift, 50 ms F3 Hayabusa QS, 190-250 ms manuals!
                     autoBrake = 0.0;
-                    if (autoPhaseTimer < 0.045) {
-                        autoThrottle = 0.0;
-                        autoClutch = std::clamp(autoPhaseTimer / 0.038, 0.0, 1.0);
-                    } else if (autoPhaseTimer < 0.108) {
-                        autoThrottle = 0.0;
-                        autoClutch = 1.0;
-                        if (!autoShiftDone) {
+                    const double dur = std::max(static_cast<double>(cfg.gearbox.autoShiftUpSec), 0.044);
+                    if (cfg.gearbox.hasAutomatedClutch) {
+                        // F8 Aventador SVJ 52 ms Graziano ISR Corsa upshift: pinned WOT + 48 ms spark cut + 60-bar tub slam!
+                        autoThrottle = 1.0;
+                        if (!autoShiftSparkFired) {
+                            int fromG = autoGear;
+                            int toG = std::min(cfg.numGears, autoGear + 1);
+                            shiftSparkCutTimer = cfg.gearbox.shiftCutSec[std::clamp(fromG, 0, 6)];
+                            tx.triggerShift(cfg, fromG, toG, vehicleSpeed, finalDrive, health.viscosity);
+                            txPendingTargetGear = toG;
+                            autoShiftSparkFired = true;
+                        }
+                        if (autoPhaseTimer < 0.010) {
+                            autoClutch = std::clamp(autoPhaseTimer / 0.010, 0.0, 1.0);
+                        } else if (autoPhaseTimer < 0.040) {
+                            autoClutch = 1.0;
+                            if (!autoShiftDone && autoPhaseTimer >= 0.024) {
+                                autoGear = std::min(cfg.numGears, autoGear + 1);
+                                autoShiftDone = true;
+                            }
+                        } else {
+                            double rel = std::clamp((autoPhaseTimer - 0.040) / std::max(dur - 0.040, 0.008), 0.0, 1.0);
+                            autoClutch = 1.0 - rel;
+                        }
+                    } else if (cfg.gearbox.hasQuickshifter) {
+                        // F3 Hayabusa S.I.R.S. quickshifter upshift: pinned WOT + spark cut + 14 ms dog-unload!
+                        autoThrottle = 1.0;
+                        if (!autoShiftSparkFired) {
+                            int fromG = autoGear;
+                            int toG = std::min(cfg.numGears, autoGear + 1);
+                            shiftSparkCutTimer = cfg.gearbox.shiftCutSec[std::clamp(fromG, 0, 6)];
+                            tx.triggerShift(cfg, fromG, toG, vehicleSpeed, finalDrive, health.viscosity);
+                            txPendingTargetGear = toG;
+                            autoShiftSparkFired = true;
+                        }
+                        double u = std::clamp(autoPhaseTimer / dur, 0.0, 1.0);
+                        autoClutch = (u >= 0.20 && u <= 0.55) ? (0.58 * std::sin(PI * (u - 0.20) / 0.35)) : 0.0;
+                        if (!autoShiftDone && u >= 0.30) {
                             autoGear = std::min(cfg.numGears, autoGear + 1);
-                            shiftClickTimer = 0.055;
                             autoShiftDone = true;
                         }
                     } else {
-                        double rel = std::clamp((autoPhaseTimer - 0.108) / 0.082, 0.0, 1.0);
-                        autoClutch = 1.0 - rel;
-                        autoThrottle = std::clamp(rel * 1.15, 0.0, 1.0);
+                        // Authentic spirited manual shift (H-pattern cars & manual motorcycles)
+                        double t1 = 0.237 * dur;
+                        double t2 = 0.568 * dur;
+                        if (autoPhaseTimer < t1) {
+                            autoThrottle = 0.0;
+                            autoClutch = std::clamp(autoPhaseTimer / (0.20 * dur), 0.0, 1.0);
+                        } else if (autoPhaseTimer < t2) {
+                            autoThrottle = 0.0;
+                            autoClutch = 1.0;
+                            if (!autoShiftDone) {
+                                autoGear = std::min(cfg.numGears, autoGear + 1);
+                                autoShiftDone = true;
+                            }
+                        } else {
+                            double rel = std::clamp((autoPhaseTimer - t2) / std::max(dur - t2, 0.02), 0.0, 1.0);
+                            autoClutch = 1.0 - rel;
+                            autoThrottle = std::clamp(rel * 1.15, 0.0, 1.0);
+                        }
                     }
-                    if (autoPhaseTimer >= 0.19) {
+                    if (autoPhaseTimer >= dur) {
                         autoClutch = 0.0;
                         autoThrottle = 1.0;
                         autoDrivePhase = AutoDrivePhase::Accelerating;
@@ -1599,27 +1673,29 @@ public:
                     break;
                 }
                 case AutoDrivePhase::ShiftDown: {
-                    // Authentic 230ms heel-toe rev-matched downshift: clutch + firm brake + crisp throttle blip + click gear-1!
+                    // Architecture-adaptive heel-toe / ISR / QS rev-matched downshift (105 ms F8, 145 ms F3, 230 ms manual)
+                    const double dur = std::max(static_cast<double>(cfg.gearbox.autoShiftDownSec), 0.095);
+                    const double t1 = 0.209 * dur;
+                    const double t2 = 0.630 * dur;
                     autoBrake = 0.58;
-                    if (autoPhaseTimer < 0.048) {
-                        autoClutch = std::clamp(autoPhaseTimer / 0.040, 0.0, 1.0);
+                    if (autoPhaseTimer < t1) {
+                        autoClutch = std::clamp(autoPhaseTimer / (0.174 * dur), 0.0, 1.0);
                         autoThrottle = 0.0;
-                    } else if (autoPhaseTimer < 0.145) {
+                    } else if (autoPhaseTimer < t2) {
                         autoClutch = 1.0;
                         if (!autoShiftDone) {
                             autoGear = std::max(1, autoGear - 1);
-                            shiftClickTimer = 0.055;
                             autoShiftDone = true;
                         }
                         // Crisp active RPM-matching heel-toe throttle blip!
                         double blipErr = autoBlipTargetRpm - rpm;
                         autoThrottle = (blipErr > 110.0) ? std::clamp(0.36 + blipErr * 0.00095, 0.34, 0.90) : 0.0;
                     } else {
-                        double rel = std::clamp((autoPhaseTimer - 0.145) / 0.085, 0.0, 1.0);
+                        double rel = std::clamp((autoPhaseTimer - t2) / std::max(dur - t2, 0.02), 0.0, 1.0);
                         autoThrottle = 0.0;
                         autoClutch = 1.0 - rel;
                     }
-                    if (autoPhaseTimer >= 0.23) {
+                    if (autoPhaseTimer >= dur) {
                         autoClutch = 0.0;
                         autoThrottle = 0.0;
                         autoDrivePhase = AutoDrivePhase::Braking;
@@ -1635,7 +1711,6 @@ public:
                     if (!autoShiftDone && autoPhaseTimer >= 0.04) {
                         if (autoGear != 0) {
                             autoGear = 0;
-                            shiftClickTimer = 0.055;
                         }
                         autoShiftDone = true;
                     }
@@ -1684,16 +1759,23 @@ public:
         }
 
         if (ctrl.triggerShiftGrind) shiftGrindTimer = 0.28;
-        if (ctrl.triggerShiftClick) shiftClickTimer = 0.055;
         if (shiftGrindTimer > 0.0) shiftGrindTimer = std::max(0.0, shiftGrindTimer - DT);
-        if (shiftClickTimer > 0.0) shiftClickTimer = std::max(0.0, shiftClickTimer - DT);
+        if (shiftSparkCutTimer > 0.0) shiftSparkCutTimer = std::max(0.0, shiftSparkCutTimer - DT);
 
-        if (ctrl.simMode == SimMode::RoadManual && ctrl.autoBlipEnabled &&
+        // Closed-loop Porsche/Manual Auto-Blip speed matching (clears immediately when rpm >= lowerGearRpm * 1.03!)
+        if (ctrl.simMode == SimMode::RoadManual && ctrl.autoBlipEnabled && !manualShiftActive &&
             ctrl.gear > 0 && prevGear > 0 && ctrl.gear < prevGear) {
-            autoBlipTimer = 0.14;
+            double fd = ctrl.shortFinalDrive ? cfg.finalDriveAlt : cfg.finalDriveStd;
+            double lowerRpm = (vehicleSpeed / cfg.rearTireRadius) * (cfg.gearRatios[ctrl.gear] * fd) * 60.0 / TWO_PI;
+            double effRed = effectiveRedlineRpm(ctrl);
+            manualAutoBlipTargetRpm = std::min(effRed * 0.96, lowerRpm * 1.03);
+            autoBlipTimer = (manualAutoBlipTargetRpm > rpm + 120.0) ? 0.20 : 0.0;
         }
         prevGear = ctrl.gear;
-        if (autoBlipTimer > 0.0) autoBlipTimer = std::max(0.0, autoBlipTimer - DT);
+        if (autoBlipTimer > 0.0) {
+            autoBlipTimer = std::max(0.0, autoBlipTimer - DT);
+            if (rpm >= manualAutoBlipTargetRpm) autoBlipTimer = 0.0;
+        }
 
         // Physical Overrun Decel Burble Latch (scaled continuously by cfg.overrunBurbleGain; disabled on Swift/Splendor/Hayabusa!)
         double effRedline = effectiveRedlineRpm(ctrl);
@@ -1744,7 +1826,10 @@ public:
                            : (clampedPedal >= 1.0) ? 1.0
                            : fastPowPos(clampedPedal, cfg.throttleCurveExp);
         if (dynoSweepActive) plateTarget = 1.0;
-        if (autoBlipTimer > 0.0) plateTarget = std::max(plateTarget, 0.58);
+        if (autoBlipTimer > 0.0) {
+            double blipCmd = std::clamp(0.32 + 0.00028 * (manualAutoBlipTargetRpm - rpm), 0.32, 0.72);
+            plateTarget = std::max(plateTarget, blipCmd);
+        }
 
         // Factory Electronic Speed Governor (e.g., 299 km/h Suzuki Hayabusa Gen 3 Gentlemen's Agreement!)
         if (cfg.speedGovernorKmh > 0.0 && (ctrl.simMode == SimMode::RoadManual || ctrl.simMode == SimMode::AutoDrive)) {
@@ -2441,6 +2526,143 @@ public:
         }
         updateAutoDrive(ctrl, omega*60/TWO_PI);
         const double rpm = std::max(0.0, omega * 60.0 / TWO_PI);
+
+        // ManualAutoShiftFSM for RoadManual on F8 SVJ ISR (automated single-clutch) & F3 Hayabusa S.I.R.S. quickshifter
+        // Strictly yields whenever caller explicitly holds clutch (ctrl.clutch >= 0.25 || clutchActual >= 0.25) or rpm <= 200!
+        if (ctrl.simMode == SimMode::RoadManual && simTicksSinceReset > 0 &&
+            (cfg.gearbox.hasAutomatedClutch || cfg.gearbox.hasQuickshifter)) {
+            const double fdNow = ctrl.shortFinalDrive ? cfg.finalDriveAlt : cfg.finalDriveStd;
+            const double effRed = effectiveRedlineRpm(ctrl);
+            const int targetReq = std::clamp(ctrl.gear, 0, cfg.numGears);
+
+            if (!manualShiftActive && ctrl.clutch < 0.25 && clutchActual < 0.25 && rpm > 200.0 && targetReq != actualGear) {
+                if (cfg.gearbox.hasAutomatedClutch && targetReq > 0 && actualGear > 0) {
+                    // F8 SVJ 52 ms Corsa ISR upshift or 95 ms auto-blip downshift
+                    manualShiftActive = true;
+                    manualShiftFrom = actualGear;
+                    manualShiftTo = targetReq;
+                    manualShiftTimer = 0.0;
+                    manualShiftSwapped = false;
+                    manualShiftIsQs = false;
+                    if (targetReq > actualGear) {
+                        manualShiftDur = 0.052;
+                        if (ctrl.throttle > 0.55 && rpm > effRed * 0.55) {
+                            shiftSparkCutTimer = cfg.gearbox.shiftCutSec[std::clamp(actualGear, 0, 6)];
+                        }
+                    } else {
+                        manualShiftDur = 0.095;
+                        double lowerRpm = (vehicleSpeed / cfg.rearTireRadius) * (cfg.gearRatios[targetReq] * fdNow) * 60.0 / TWO_PI;
+                        manualShiftBlipTarget = std::min(effRed * 0.96, lowerRpm * 1.03);
+                    }
+                    tx.triggerShift(cfg, actualGear, targetReq, vehicleSpeed, fdNow, health.viscosity);
+                    txPendingTargetGear = targetReq;
+                } else if (cfg.gearbox.hasAutomatedClutch && actualGear == 0 && targetReq > 0) {
+                    // F8 SVJ standstill N -> 1 ISR hydraulic engagement
+                    manualShiftActive = true;
+                    manualShiftFrom = 0;
+                    manualShiftTo = targetReq;
+                    manualShiftTimer = 0.0;
+                    manualShiftDur = 0.048;
+                    manualShiftSwapped = false;
+                    manualShiftIsQs = false;
+                    tx.triggerShift(cfg, 0, targetReq, vehicleSpeed, fdNow, health.viscosity);
+                    txPendingTargetGear = targetReq;
+                } else if (cfg.gearbox.hasQuickshifter && actualGear >= 1 && targetReq == actualGear + 1 &&
+                           ctrl.throttle > 0.35 && rpm > 3000.0) {
+                    // F3 Hayabusa S.I.R.S. WOT clutchless quickshifter upshift (44-56 ms spark cut + dog unload!)
+                    manualShiftActive = true;
+                    manualShiftFrom = actualGear;
+                    manualShiftTo = targetReq;
+                    manualShiftTimer = 0.0;
+                    manualShiftDur = cfg.gearbox.shiftCutSec[std::clamp(actualGear, 0, 6)];
+                    manualShiftSwapped = false;
+                    manualShiftIsQs = true;
+                    shiftSparkCutTimer = manualShiftDur;
+                    tx.triggerShift(cfg, actualGear, targetReq, vehicleSpeed, fdNow, health.viscosity);
+                    txPendingTargetGear = targetReq;
+                } else if (cfg.gearbox.hasQuickshifter && actualGear >= 2 && targetReq == actualGear - 1 &&
+                           ctrl.throttle < 0.15 && rpm > 2400.0) {
+                    // F3 Hayabusa S.I.R.S. closed-throttle auto-blip downshift
+                    manualShiftActive = true;
+                    manualShiftFrom = actualGear;
+                    manualShiftTo = targetReq;
+                    manualShiftTimer = 0.0;
+                    manualShiftDur = 0.135;
+                    manualShiftSwapped = false;
+                    manualShiftIsQs = true;
+                    double lowerRpm = (vehicleSpeed / cfg.rearTireRadius) * (cfg.gearRatios[targetReq] * fdNow) * 60.0 / TWO_PI;
+                    manualShiftBlipTarget = std::min(effRed * 0.95, lowerRpm * 1.03);
+                    tx.triggerShift(cfg, actualGear, targetReq, vehicleSpeed, fdNow, health.viscosity);
+                    txPendingTargetGear = targetReq;
+                }
+            }
+
+            if (manualShiftActive) {
+                manualShiftTimer += DT;
+                const double t = manualShiftTimer;
+                const double dur = std::max(manualShiftDur, 0.030);
+                if (!manualShiftIsQs) {
+                    // F8 SVJ ISR
+                    if (manualShiftFrom == 0) {
+                        ctrl.clutch = 1.0;
+                        if (!manualShiftSwapped && t >= 0.024) manualShiftSwapped = true;
+                    } else if (manualShiftTo > manualShiftFrom) {
+                        if (t < 0.010) ctrl.clutch = std::clamp(t / 0.010, 0.0, 1.0);
+                        else if (t < 0.040) {
+                            ctrl.clutch = 1.0;
+                            if (!manualShiftSwapped && t >= 0.024) manualShiftSwapped = true;
+                        } else {
+                            ctrl.clutch = std::clamp(1.0 - (t - 0.040) / std::max(dur - 0.040, 0.008), 0.0, 1.0);
+                        }
+                    } else {
+                        if (t < 0.014) ctrl.clutch = std::clamp(t / 0.014, 0.0, 1.0);
+                        else if (t < 0.062) {
+                            ctrl.clutch = 1.0;
+                            if (!manualShiftSwapped && t >= 0.038) manualShiftSwapped = true;
+                            if (rpm < manualShiftBlipTarget * 0.99) {
+                                double b = std::clamp(0.38 + 0.00045 * (manualShiftBlipTarget - rpm), 0.38, 0.92);
+                                ctrl.throttle = std::max(ctrl.throttle, b);
+                            }
+                        } else {
+                            ctrl.clutch = std::clamp(1.0 - (t - 0.062) / std::max(dur - 0.062, 0.012), 0.0, 1.0);
+                        }
+                    }
+                } else {
+                    // F3 Hayabusa S.I.R.S. Quickshifter
+                    if (manualShiftTo > manualShiftFrom) {
+                        double u = std::clamp(t / dur, 0.0, 1.0);
+                        ctrl.clutch = (u >= 0.20 && u <= 0.55) ? (0.58 * std::sin(PI * (u - 0.20) / 0.35)) : 0.0;
+                        if (!manualShiftSwapped && u >= 0.30) manualShiftSwapped = true;
+                    } else {
+                        if (t < 0.018) ctrl.clutch = std::clamp(t / 0.018, 0.0, 1.0);
+                        else if (t < 0.095) {
+                            ctrl.clutch = 1.0;
+                            if (!manualShiftSwapped && t >= 0.055) manualShiftSwapped = true;
+                            if (rpm < manualShiftBlipTarget * 0.99) {
+                                double b = std::clamp(0.34 + 0.00040 * (manualShiftBlipTarget - rpm), 0.34, 0.85);
+                                ctrl.throttle = std::max(ctrl.throttle, b);
+                            }
+                        } else {
+                            ctrl.clutch = std::clamp(1.0 - (t - 0.095) / std::max(dur - 0.095, 0.015), 0.0, 1.0);
+                        }
+                    }
+                }
+                ctrl.gear = manualShiftSwapped ? manualShiftTo : manualShiftFrom;
+                if (t >= dur) {
+                    manualShiftActive = false;
+                    ctrl.gear = manualShiftTo;
+                }
+            } else if (cfg.gearbox.hasAutomatedClutch && actualGear > 0 && vehicleSpeed < 2.2 &&
+                       ctrl.clutch < 0.25 && ctrl.throttle < 0.20) {
+                // F8 ISR standstill anti-stall clutch management (smoothly engages as throttle opens!)
+                double slipHold = std::clamp(1.0 - ctrl.throttle / 0.18, 0.0, 0.94)
+                                * std::clamp((2.2 - vehicleSpeed) / 1.5, 0.0, 1.0);
+                ctrl.clutch = std::max(ctrl.clutch, slipHold);
+            }
+        } else {
+            manualShiftActive = false;
+        }
+
         const double meanPistonSpeed = 2.0 * cfg.stroke * rpm / 60.0;
         const double dThetaRad = omega * DT;
         const double pAmb = env.ambientPressurePa();
@@ -2476,6 +2698,18 @@ public:
             if (newlyPopped || rejectedStripped) ++gearDropSeq;
         }
         actualGear = ctrl.gear;
+        if (simTicksSinceReset == 0) {
+            prevTxGear = actualGear; // Init-sync guard: initial gear at t=0 never fires a phantom shift transient!
+        } else if (actualGear != prevTxGear) {
+            if (actualGear == txPendingTargetGear) {
+                txPendingTargetGear = -1; // Stage-1 unlatch already triggered at ISR/QS FSM entry
+            } else {
+                double fdShift = ctrl.shortFinalDrive ? cfg.finalDriveAlt : cfg.finalDriveStd;
+                tx.triggerShift(cfg, prevTxGear, actualGear, vehicleSpeed, fdShift, health.viscosity);
+            }
+            prevTxGear = actualGear;
+        }
+        ++simTicksSinceReset;
         if (health.locked()) { ctrl.ignitionOn = false; ctrl.starterHeld = false; }
         if (!health.protectedMode && (health.starterC >= 190 || health.charge <= 0)) ctrl.starterHeld = false;
         if (ctrl.gear != prevGear) clutchLocked = false;
@@ -2696,7 +2930,12 @@ public:
                         c.isBurbleCycle = false;
                         c.targetSparkDeg = wrap720(720.0 - sparkAdvanceDeg);
                         c.cycleAfr = targetAfr;
-                        c.mFuel = trappedFreshAir / targetAfr;
+                        if (shiftSparkCutTimer > 0.0 && cfg.gearbox.hasShiftSparkCut) {
+                            bool hotWot = (throttleActual > 0.55 && rpm > effectiveRedlineRpm(ctrl) * 0.55);
+                            c.mFuel = hotWot ? ((trappedFreshAir / targetAfr) * cfg.gearbox.shiftCutFuelFrac) : 0.0;
+                        } else {
+                            c.mFuel = trappedFreshAir / targetAfr;
+                        }
                     }
                     // Include injected fuel mass inside cylinder mass c.m (exact mass conservation!)
                     c.m += c.mFuel;
@@ -2731,7 +2970,8 @@ public:
             double sparkDeg = c.isBurbleCycle ? c.targetSparkDeg : wrap720(720.0 - sparkAdvanceDeg + c.cycleSparkJitter);
 
             bool crossedSpark = false;
-            if (!c.combActive && !c.combDone && c.fuelInjected && c.mFuel > 1e-8 && ctrl.ignitionOn && camSynced && (!revLimiterCut || cfg.softRevLimiter)) {
+            if (!c.combActive && !c.combDone && c.fuelInjected && c.mFuel > 1e-8 && ctrl.ignitionOn && camSynced &&
+                (!revLimiterCut || cfg.softRevLimiter) && (shiftSparkCutTimer <= 0.0)) {
                 if (thetaDeg >= c.prevThetaDeg) crossedSpark = (c.prevThetaDeg < sparkDeg && thetaDeg >= sparkDeg);
                 else crossedSpark = (c.prevThetaDeg < sparkDeg || thetaDeg >= sparkDeg);
             }
@@ -2813,7 +3053,18 @@ public:
                 c.portEgrMass *= 0.99990; // realistic turbulent mixing purge in intake tract
                 if (c.portEgrMass < 1e-18) c.portEgrMass = 0.0;
             }
-            if (mdotEx > 0.0) c.mBurned -= (mdotEx * DT) * xb;
+            if (mdotEx > 0.0) {
+                c.mBurned -= (mdotEx * DT) * xb;
+                // Advect unburned fuel from spark-cut cylinder into exhaust collector for physical WOT shift crack!
+                if (c.mFuel > 1e-9 && !c.combActive && !c.hasFiredThisCycle && cfg.gearbox.hasShiftSparkCut) {
+                    double dmFuelEx = std::min(c.mFuel, (mdotEx * DT) * (c.mFuel / std::max(c.m, 1e-6)));
+                    c.mFuel -= dmFuelEx;
+                    pipes.primUnburnedFuel[bank] = std::min(
+                        pipes.primUnburnedFuel[bank] + static_cast<float>(dmFuelEx),
+                        cfg.gearbox.shiftCutMaxFuelKg
+                    );
+                }
+            }
             else if (mdotEx < 0.0) c.mBurned -= (mdotEx * DT) * 1.00; // Exhaust backflow is 100% burned gas!
             c.mBurned = std::clamp(c.mBurned, 0.0, mNew);
 
@@ -2914,7 +3165,9 @@ public:
             static_cast<float>(tbOpenArea), resFlap1Open, resFlap2Open, exhaustValveOpen,
             static_cast<float>(feedBoostPa), static_cast<float>(turboChargeTempK), turbNozzleArea,
             env, static_cast<float>(vehicleSpeed), static_cast<float>(warmFraction),
-            static_cast<float>(lastWgOpen), turboBankAsym, static_cast<float>(rpm)
+            static_cast<float>(lastWgOpen), turboBankAsym, static_cast<float>(rpm),
+            (shiftSparkCutTimer > 0.0), cfg.gearbox.shiftCutDetTauSec,
+            cfg.gearbox.shiftCutDetEta, cfg.gearbox.shiftCutMaxQDotW, cfg.gearbox.shiftCutMaxFuelKg
         );
 
         // Rigid-Body Crankshaft, Friction, Starter, Gearbox, Tire Traction & Dyno Dynamics
@@ -3208,6 +3461,8 @@ public:
             }
         }
         prevTorqueSmooth += (instBrakeT - prevTorqueSmooth) * (DT / 0.025);
+        lastInstBrakeT = instBrakeT;
+        lastClutchSlipTorque = clutchSlipTorque;
         double alphaSmooth = DT / ((nCyl == 1) ? 0.160 : 0.045);
         brakeTorqueSmooth += (instBrakeT - brakeTorqueSmooth) * alphaSmooth;
         powerSmoothW += (instBrakeT * omega - powerSmoothW) * alphaSmooth;
@@ -3567,32 +3822,10 @@ public:
             mechWhine = starterWhirLp;
         }
 
-        // Unclamped (<= 11.5 kHz), alias-free 2-harmonic straight-cut motorcycle primary gear mesh (52T Hayabusa / 39T RE650 / 18T Splendor!)
-        if (cfg.gearWhineGain > 0.001f && rpm > 400.0) {
-            scJitterLp += 0.015f * (randSigned() - scJitterLp);
-            toothRoughLp += 0.040f * (randSigned() - toothRoughLp);
-            float fPrim = static_cast<float>(std::clamp((rpm / 60.0) * cfg.primaryGearTeeth * (1.0 + 0.002 * scJitterLp), 180.0, 11500.0));
-            primaryGearPhase += fPrim * static_cast<float>(TWO_PI * DT);
-            if (primaryGearPhase >= static_cast<float>(TWO_PI)) primaryGearPhase -= static_cast<float>(TWO_PI);
-            float s1 = std::sin(primaryGearPhase);
-            float c1 = std::cos(primaryGearPhase);
-            float h2Fade = std::clamp((7600.0f - 2.0f * fPrim) * (1.0f / 2200.0f), 0.0f, 1.0f);
-            float wave = 0.72f * s1 + (0.22f * h2Fade) * (2.0f * s1 * c1);
-            if (cfg.id == EngineId::SuzukiHayabusa_G3 || cfg.id == EngineId::RoyalEnfield_650) {
-                primaryGearSubPhase += (0.5f * fPrim) * static_cast<float>(TWO_PI * DT);
-                if (primaryGearSubPhase >= static_cast<float>(TWO_PI)) primaryGearSubPhase -= static_cast<float>(TWO_PI);
-                wave += 0.28f * std::sin(primaryGearSubPhase);
-            }
-            float refT = (cfg.layout == EngineLayout::SingleCyl) ? 8.0f
-                       : (cfg.layout == EngineLayout::ParallelTwin270) ? 50.0f : 120.0f;
-            float loadMod = static_cast<float>(0.25 + 0.75 * std::clamp(std::abs(instBrakeT) / refT, 0.0, 1.0));
-            float roughMod = std::clamp(0.75f + 1.35f * toothRoughLp, 0.35f, 1.35f);
-            mechWhine += wave * 0.055f * cfg.gearWhineGain * loadMod * roughMod;
-        }
         // Motorcycles use open cast-aluminum crankcase LP2 (6.2-7.8 kHz); cars keep enclosed 2.4 kHz LP4 bellhousing!
+        // (Continuous primary/gear/diff/chain mesh & 2/3-stage shift FSM run at 48 kHz inside TransmissionAcoustics!)
         mechWhine = cfg.isMotorcycle ? bikeMechCoverLp.step(mechWhine) : mechCoverLp.step(mechWhine);
-        // Brass synchronizer gear-grind crunch (shift without clutch) + damped modal shift-fork detent snick!
-        // Keep meshMode & tireMode stepping smoothly to zero decay (avoid frozen biquad state!)
+        // Brass synchronizer gear-grind crunch (shift without clutch) — kept cleanly on contactSound!
         contactSound = 0;
         float grindExcite = 0.0f;
         if (shiftGrindTimer > 0.0) {
@@ -3603,8 +3836,6 @@ public:
             grindExcite = (tooth + contactNoise()) * envG * float(health.grindIntensity) * 0.19f;
         }
         contactSound += meshMode.step(grindExcite);
-        float clickImp = (shiftClickTimer > 0.052) ? 0.38f : 0.0f;
-        mechWhine += shiftClickMode.step(clickImp);
         // Mechanical energy excites damped structural modes. Noise is only
         // surface roughness inside the resonators, never the failure trigger.
         impactEnv = std::max(impactEnv,health.impact);
@@ -3896,6 +4127,14 @@ public:
             const bool isSvj = (cfg.id == EngineId::LamborghiniAventador_SVJ);
             const bool isMidRearEngine = (isSvj || isGt3);
 
+            // 48 kHz 100%-Physics Gearbox & Transmission Acoustics (T1-T6) + Dual-Bus Firewall Routing
+            const auto& gb = cfg.gearbox;
+            const TxAudioOut txOut = tx.step48k(
+                cfg, omega, vehicleSpeed, clutchActual, throttleActual,
+                lastInstBrakeT, prevTorqueSmooth, lastClutchSlipTorque,
+                health.viscosity, actualGear, ctrl.shortFinalDrive, ctrl.highBoostMode
+            );
+
             switch (ctrl.micPos) {
                 case MicPosition::RearExhaust: {
                     float rearInW = isSvj ? 0.08f : ((cfg.id == EngineId::MarutiSwift_K12N) ? 0.05f : 0.16f);
@@ -3903,8 +4142,12 @@ public:
                     float rearBeltW = cfg.isMotorcycle ? 0.045f : ((cfg.id == EngineId::MarutiSwift_K12N) ? 0.004f : 0.012f);
                     exh48L += wMain * exhTurbL + wCross * exhTurbR;
                     exh48R += wMain * exhTurbR + wCross * exhTurbL;
-                    dir48L += rearInW * (0.6f * inTurbL + 0.4f * inTurbR) + rearInjW * injSound + rearBeltW * beltFric;
-                    dir48R += rearInW * (0.6f * inTurbR + 0.4f * inTurbL) + rearInjW * injSound + rearBeltW * beltFric;
+                    dir48L += rearInW * (0.6f * inTurbL + 0.4f * inTurbR) + rearInjW * injSound + rearBeltW * beltFric
+                            + gb.wShiftCabin[0] * txOut.shiftCabL + gb.wGearUnder[0] * txOut.gearUnderL
+                            + gb.wDiffOrChain[0] * txOut.diffChainL + gb.wLash[0] * txOut.lash;
+                    dir48R += rearInW * (0.6f * inTurbR + 0.4f * inTurbL) + rearInjW * injSound + rearBeltW * beltFric
+                            + gb.wShiftCabin[0] * txOut.shiftCabR + gb.wGearUnder[0] * txOut.gearUnderR
+                            + gb.wDiffOrChain[0] * txOut.diffChainR + gb.wLash[0] * txOut.lash;
                     break;
                 }
                 case MicPosition::DriverCockpit: {
@@ -3916,8 +4159,12 @@ public:
                         float bikeExW = isRe650 ? 0.36f : ((cfg.id == EngineId::SuzukiHayabusa_G3) ? 0.52f : 0.56f);
                         exh48L += bikeExW * rawExTL;
                         exh48R += bikeExW * rawExTR;
-                        dir48L += bikeInW * (0.65f * inTurbL + 0.35f * inTurbR) + 0.22f * injSound + 0.09f * beltFric;
-                        dir48R += bikeInW * (0.65f * inTurbR + 0.35f * inTurbL) + 0.22f * injSound + 0.09f * beltFric;
+                        dir48L += bikeInW * (0.65f * inTurbL + 0.35f * inTurbR) + 0.22f * injSound + 0.09f * beltFric
+                                + gb.wShiftCabin[1] * txOut.shiftCabL + gb.wGearUnder[1] * txOut.gearUnderL
+                                + gb.wDiffOrChain[1] * txOut.diffChainL + gb.wLash[1] * txOut.lash;
+                        dir48R += bikeInW * (0.65f * inTurbR + 0.35f * inTurbL) + 0.22f * injSound + 0.09f * beltFric
+                                + gb.wShiftCabin[1] * txOut.shiftCabR + gb.wGearUnder[1] * txOut.gearUnderR
+                                + gb.wDiffOrChain[1] * txOut.diffChainR + gb.wLash[1] * txOut.lash;
                     } else {
                         float cabAlpha48 = isGt3 ? 0.25f : (isSvj ? 0.030f : 0.116f);
                         cabinTurbLpL += cabAlpha48 * (rawExTL - cabinTurbLpL);
@@ -3926,14 +4173,20 @@ public:
                         exh48L += cabExW * cabinTurbLpL;
                         exh48R += cabExW * cabinTurbLpR;
                         float cabInW = isSvj ? 0.72f : 0.52f;
-                        float rawDirL = dir48L + cabInW * (0.62f * inTurbL + 0.38f * inTurbR) + 0.14f * injSound + 0.055f * beltFric;
-                        float rawDirR = dir48R + cabInW * (0.62f * inTurbR + 0.38f * inTurbL) + 0.14f * injSound + 0.055f * beltFric;
+                        // PRE-firewall: under-hood gear mesh, rear diff, driveline lash
+                        float rawDirL = dir48L + cabInW * (0.62f * inTurbL + 0.38f * inTurbR) + 0.14f * injSound + 0.055f * beltFric
+                                      + gb.wGearUnder[1] * txOut.gearUnderL + gb.wDiffOrChain[1] * txOut.diffChainL + gb.wLash[1] * txOut.lash;
+                        float rawDirR = dir48R + cabInW * (0.62f * inTurbR + 0.38f * inTurbL) + 0.14f * injSound + 0.055f * beltFric
+                                      + gb.wGearUnder[1] * txOut.gearUnderR + gb.wDiffOrChain[1] * txOut.diffChainR + gb.wLash[1] * txOut.lash;
                         dir48L = cabinDirLpL.step(rawDirL);
                         dir48R = cabinDirLpR.step(rawDirR);
                         if (cfg.hasSupercharger) {
                             dir48L += 0.08f * cabinCowlScL.step(rawDirL);
                             dir48R += 0.08f * cabinCowlScR.step(rawDirR);
                         }
+                        // POST-firewall bypass: in-cabin console shifter & central CFRP/transaxle tunnel whine!
+                        dir48L += gb.wShiftCabin[1] * txOut.shiftCabL + gb.wTunnelBypass[1] * txOut.tunnelBypassL;
+                        dir48R += gb.wShiftCabin[1] * txOut.shiftCabR + gb.wTunnelBypass[1] * txOut.tunnelBypassR;
                     }
                     break;
                 }
@@ -3946,15 +4199,23 @@ public:
                     float bayInW = (cfg.id == EngineId::SuzukiHayabusa_G3) ? 0.95f : (isRe650 ? 0.85f : 0.72f);
                     exh48L += bayExW * (0.58f * exhTurbL + 0.42f * exhTurbR);
                     exh48R += bayExW * (0.58f * exhTurbR + 0.42f * exhTurbL);
-                    dir48L += bayInW * (0.65f * inTurbL + 0.35f * inTurbR) + 0.82f * injSound + 0.68f * beltFric;
-                    dir48R += bayInW * (0.65f * inTurbR + 0.35f * inTurbL) + 0.82f * injSound + 0.68f * beltFric;
+                    dir48L += bayInW * (0.65f * inTurbL + 0.35f * inTurbR) + 0.82f * injSound + 0.68f * beltFric
+                            + gb.wShiftCabin[2] * txOut.shiftCabL + gb.wGearUnder[2] * txOut.gearUnderL
+                            + gb.wDiffOrChain[2] * txOut.diffChainL + gb.wLash[2] * txOut.lash;
+                    dir48R += bayInW * (0.65f * inTurbR + 0.35f * inTurbL) + 0.82f * injSound + 0.68f * beltFric
+                            + gb.wShiftCabin[2] * txOut.shiftCabR + gb.wGearUnder[2] * txOut.gearUnderR
+                            + gb.wDiffOrChain[2] * txOut.diffChainR + gb.wLash[2] * txOut.lash;
                     break;
                 }
                 case MicPosition::DynoCell:
                     exh48L += wMain * exhTurbL + wCross * exhTurbR;
                     exh48R += wMain * exhTurbR + wCross * exhTurbL;
-                    dir48L += 0.38f * (0.6f * inTurbL + 0.4f * inTurbR) + 0.14f * injSound + 0.045f * beltFric;
-                    dir48R += 0.38f * (0.6f * inTurbR + 0.4f * inTurbL) + 0.14f * injSound + 0.045f * beltFric;
+                    dir48L += 0.38f * (0.6f * inTurbL + 0.4f * inTurbR) + 0.14f * injSound + 0.045f * beltFric
+                            + gb.wShiftCabin[3] * txOut.shiftCabL + gb.wGearUnder[3] * txOut.gearUnderL
+                            + gb.wDiffOrChain[3] * txOut.diffChainL + gb.wLash[3] * txOut.lash;
+                    dir48R += 0.38f * (0.6f * inTurbR + 0.4f * inTurbL) + 0.14f * injSound + 0.045f * beltFric
+                            + gb.wShiftCabin[3] * txOut.shiftCabR + gb.wGearUnder[3] * txOut.gearUnderR
+                            + gb.wDiffOrChain[3] * txOut.diffChainR + gb.wLash[3] * txOut.lash;
                     break;
             }
         }

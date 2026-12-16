@@ -1668,9 +1668,11 @@ float4 PS_Text(PSIn i) : SV_TARGET {
             float gw = (midW - 24.0f) * 0.25f;
             addButton({ midX,                 cy, gw, 38.0f }, "< SHIFT DN [Q]", UiActionId::GearDown, false, accent, 0.94f);
             addButton({ midX + (gw + 8.0f)*1, cy, gw, 38.0f }, "SHIFT UP [E] >", UiActionId::GearUp,   false, accent, 0.94f);
-            const char* cluModeLbl = ctrl.manualClutchRequired ? "CLUTCH: MANUAL" : "CLUTCH: AUTO";
+            const char* cluModeLbl = cfg.gearbox.hasAutomatedClutch
+                ? "ISR: PADDLE AUTO"
+                : (ctrl.manualClutchRequired ? "CLUTCH: MANUAL" : "CLUTCH: AUTO");
             addButton({ midX + (gw + 8.0f)*2, cy, gw, 38.0f }, cluModeLbl, UiActionId::ToggleClutchMode,
-                      ctrl.manualClutchRequired, { 0.44f, 0.56f, 1.0f, 1.0f }, 0.92f);
+                      cfg.gearbox.hasAutomatedClutch || ctrl.manualClutchRequired, { 0.44f, 0.56f, 1.0f, 1.0f }, 0.92f);
             char fdLbl[32];
             std::snprintf(fdLbl, sizeof(fdLbl), "DIFF: %.2f [G]", ctrl.shortFinalDrive ? cfg.finalDriveAlt : cfg.finalDriveStd);
             addButton({ midX + (gw + 8.0f)*3, cy, gw, 38.0f }, fdLbl, UiActionId::ToggleFinalDrive, ctrl.shortFinalDrive, { 0.38f, 0.80f, 1.0f, 1.0f }, 0.92f);
@@ -1680,10 +1682,16 @@ float4 PS_Text(PSIn i) : SV_TARGET {
                 addTextCentered(midX + midW * 0.5f, cy + 43.0f,
                                 "SYNCHRO GRIND! HOLD CLUTCH [C / SHIFT] OR DRAG CLUTCH PEDAL TO SHIFT GEARS",
                                 0.88f, { 1.00f, 0.42f, 0.22f, 1.0f });
+            } else if (cfg.gearbox.hasAutomatedClutch) {
+                addTextCentered(midX + midW * 0.5f, cy + 43.0f,
+                                "GRAZIANO 7-SPD ISR - PRESS [E / Q / 1-7] FOR CLUTCHLESS 50MS PADDLE SHIFTS",
+                                0.82f, { 0.36f, 0.92f, 0.72f, 1.0f });
             } else if (ctrl.manualClutchRequired) {
-                char hintBuf[96];
+                char hintBuf[112];
                 if (ctrl.clutch >= 0.55) {
                     std::snprintf(hintBuf, sizeof(hintBuf), "CLUTCH DISENGAGED - PRESS [E/Q/1-%d] TO SHIFT GEARS, THEN RELEASE TO LAUNCH", cfg.numGears);
+                } else if (cfg.gearbox.hasQuickshifter) {
+                    std::snprintf(hintBuf, sizeof(hintBuf), "HOLD [C/SHIFT] FOR N->1 LAUNCH  |  S.I.R.S. QUICKSHIFTER ACTIVE ROLLING [E/Q]");
                 } else {
                     std::snprintf(hintBuf, sizeof(hintBuf), "HOLD [C/SHIFT] OR DRAG CLUTCH >55%% TO SHIFT GEARS (OR CLICK CLUTCH: AUTO)");
                 }

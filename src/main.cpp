@@ -156,13 +156,20 @@ struct AppState {
         targetGear = std::clamp(targetGear, 0, cfg.numGears);
         if (targetGear == ctrl.gear) return;
 
-        // Shifting into Neutral (0) is always allowed; shifting into a drive gear in RoadManual checks clutch!
+        // Shifting into Neutral (0) is always allowed; shifting into a drive gear in RoadManual checks clutch,
+        // EXCEPT F8 SVJ ISR (automated single-clutch) and F3 Hayabusa S.I.R.S. bi-directional rolling quickshifter!
         const auto& snap = host.getLatestTelemetry();
-        bool needClutch = ctrl.manualClutchRequired && (ctrl.simMode == SimMode::RoadManual)
-                       && (targetGear > 0) && (snap.rpm > 120.0);
+        bool isSeqStep   = (ctrl.gear >= 1 && targetGear >= 1 && std::abs(targetGear - ctrl.gear) == 1);
+        bool qsUpshiftOk = cfg.gearbox.hasQuickshifter && isSeqStep && (targetGear > ctrl.gear)
+                        && (ctrl.throttle > 0.35) && (snap.rpm > 3000.0);
+        bool qsDownOk    = cfg.gearbox.hasQuickshifter && isSeqStep && (targetGear < ctrl.gear)
+                        && (ctrl.throttle < 0.15) && (snap.rpm > 2400.0);
+        bool needClutch  = ctrl.manualClutchRequired && (ctrl.simMode == SimMode::RoadManual)
+                        && (targetGear > 0) && (snap.rpm > 120.0)
+                        && !cfg.gearbox.hasAutomatedClutch && !qsUpshiftOk && !qsDownOk;
         if (needClutch && ctrl.clutch < 0.55) {
             ctrl.grindGear = targetGear;
-            ctrl.triggerShiftGrind = true; // Brass synchronizer crunch + UI banner!
+            ctrl.triggerShiftGrind = true; // Brass synchronizer / dog crunch + UI banner!
             return;
         }
         ctrl.gear = targetGear;

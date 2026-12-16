@@ -41,6 +41,140 @@ struct DynoPoint {
     double powerPS;
 };
 
+enum class GearboxArch : uint8_t {
+    HelicalManualTransaxle     = 0, // F1 GT3 (GC4.90/95), F4 Swift K12N (5MT)
+    HelicalManualCountershaft  = 1, // F2 Supra (Getrag V160), F7 Hellcat (Tremec TR-6060)
+    SequentialDogBox           = 2, // F3 Hayabusa Gen 3, F5 RE 650, F6 Splendor 97.2cc
+    AutomatedSingleClutchISR   = 3  // F8 Aventador SVJ (Graziano 7-speed ISR)
+};
+
+// 1:1 Data-Driven Gearbox Kinematics, Wet-Clutch Petrov Drag, Shift FSM, Mesh & Backlash Spec
+struct GearboxSpec {
+    GearboxArch arch = GearboxArch::HelicalManualTransaxle;
+
+    // Architecture & Control Behavior Flags
+    bool    hasWetClutch         = false; // True: F3, F5, F6 (Petrov viscosity-dependent oil shear)
+    bool    hasDryTwinPlate      = false; // True: F7, F8 (floater-plate chatter / partial-slip judder)
+    bool    hasDualMassFlywheel  = false; // True: F1 stock, F2 stock
+    bool    smfInHighBoost       = false; // True: F2 Supra (Stage-2 SMF unlocks iconic V160 rollover!)
+    bool    hasSynchros          = true;  // True: F1, F2, F4, F7, F8; False: F3, F5, F6 dog boxes
+    bool    hasQuickshifter      = false; // True: F3 Hayabusa S.I.R.S. bi-directional QS
+    bool    hasAutomatedClutch   = false; // True: F8 SVJ clutchless paddle-shift ISR AMT
+    bool    hasShiftSparkCut     = false; // True: F3 Hayabusa QS & F8 SVJ ISR WOT upshift spark cut
+    bool    hasEnclosedChaincase = false; // True: F6 Splendor pressed sheet-steel full enclosure
+    bool    neutralBetween1And2  = false; // True: F3, F5 (1-down-5-up neutral-pass double detent)
+    uint8_t directDriveGear      = 0;     // 0=none, 5=F2 V160 1:1, 4=F7 TR-6060 1:1 (zero sec. mesh!)
+    uint8_t numDogs              = 0;     // 3=F6, 4=F3/F5 (dog-box grind edge frequency)
+
+    // Exact OEM Tooth Counts & Stage Ratios (index 0=N, 1..7=Forward)
+    std::array<int, 8> zIn{};             // Driving teeth (transaxle/ISR/bike input; countershaft cluster on F2/F7; 0 on direct!)
+    std::array<int, 8> zOut{};            // Driven teeth
+    int    zHeadIn          = 0;          // Countershaft head pinion (F2:29, F7:31) OR bike primary pinion (F3:52, F5:39, F6:18)
+    int    zHeadOut         = 0;          // Countershaft head driven (F2:37, F7:36) OR bike clutch basket (F3:83, F5:80, F6:67)
+    int    zDropIn          = 0;          // F8 SVJ internal drop gear driving pinion (38T)
+    int    zDropOut         = 0;          // F8 SVJ internal drop gear driven wheel (47T)
+    int    zFdPinionStd     = 0;          // Hypoid/helical pinion (cars) OR front chain sprocket (bikes)
+    int    zFdRingStd       = 0;          // Ring gear (cars) OR rear chain sprocket (bikes)
+    int    zFdPinionAlt     = 0;          // Alternate FD pinion / front sprocket
+    int    zFdRingAlt       = 0;          // Alternate FD ring / rear sprocket
+    int    zFrontBevelPin   = 0;          // F8 SVJ AWD Haldex front spiral bevel pinion (11T, 36/11)
+    int    chainLinks       = 0;          // Roller chain link count (F3:114, F5:100, F6:108; 0 on cars)
+    double primaryRatio     = 1.0;        // 1.0 cars; 83/52 F3, 80/39 F5, 67/18 F6
+    double dropRatio        = 1.0;        // 47/38 F8, 1.0 others
+
+    // T1: Input-Shaft Inertia & Wet-Clutch Petrov Viscous Drag (SI)
+    double inputShaftInertia  = 0.0042;   // kg*m^2 (disc/plates + input shaft + cluster)
+    double inputChurnDrag     = 0.019;    // N*m*s/rad bearing + oil-bath churning drag
+    double wetClutchViscWarm  = 0.0;      // N*m*s/rad @ 95C (12 cSt) disengaged wet clutch film shear
+    double wetClutchViscExp   = 0.65;     // Power-law exponent vs (health.viscosity / 12.0)
+    double impactRefEnergyJ   = 1.2;      // Reference engagement energy (J) normalizing impact scaling
+
+    // T2: Two-Stage Shift Mechanical FSM & 5-Mode Structural Resonator Bank (48 kHz)
+    float shiftGapSec          = 0.056f;  // Nominal Stage-1 -> Stage-2 gate travel (s)
+    float shiftGapN1Sec        = 0.068f;  // Standstill N -> 1 two-stage gap (s)
+    float shiftPulseWidthLoMs  = 2.2f;    // Raised-cosine force pulse width for Modes 0-1 (ms)
+    float shiftPulseWidthHiMs  = 0.9f;    // Crisp contact pulse width for Modes 2-4 (ms)
+    float shiftBusGain         = 0.22f;   // Master shift transient scale
+    float shiftS2Boost         = 1.20f;   // Stage-2 lockup punch multiplier relative to Stage 1
+    float shiftRecoilDelaySec  = 0.0f;    // Stage-3 recoil delay (F8: 0.034s AWD rebound; F5: 0.012s; F6: 0.0085s)
+    float shiftRecoilGain      = 0.0f;    // Stage-3 recoil amplitude
+    float synchroChirpGain     = 0.0f;    // Baulk-ring friction chirp gain (F1: 0.065, F2: 0.028, F7: 0.022, F8: 0.030)
+    float synchroChirpLoHz     = 2650.0f; // Sweep end freq (Hz)
+    float synchroChirpHiHz     = 3600.0f; // Sweep start freq (Hz)
+    float cableRustleGain      = 0.0f;    // Bowden cable PTFE sheath slide noise (F4 Swift: 0.0055)
+    float shiftCabinFrac       = 0.85f;   // Split of shift energy into in-cabin direct bus vs under-hood turret
+    std::array<float, 5> shiftFreqHz  = { 410, 820, 1180, 1605, 2870 }; // [0]=case/tub, [1]=body, [2]=fork/detent, [3]=dog/sleeve, [4]=steel/bezel click
+    std::array<float, 5> shiftQ       = { 4.2f, 5.8f, 8.5f, 8.0f, 13.0f };
+    std::array<float, 5> shiftS1W     = { 0.38f, 0.25f, 0.55f, 0.35f, 0.20f }; // Stage-1 unlatch weights
+    std::array<float, 5> shiftS2W     = { 0.52f, 0.68f, 0.35f, 0.48f, 0.28f }; // Stage-2 lockup weights
+    std::array<float, 5> shiftN1W     = { 0.70f, 0.72f, 0.45f, 0.52f, 0.30f }; // Standstill N->1 weights
+
+    // T3: WOT Upshift Spark-Cut Exhaust Crack/Pop (1D-CFD Collector Deflagration)
+    std::array<float, 7> shiftCutSec  = { 0.048f, 0.048f, 0.048f, 0.048f, 0.048f, 0.048f, 0.048f }; // Index = prevGear
+    float shiftCutFuelFrac     = 0.0f;    // Retained WOT fuel fraction during cut (F8: 0.42, F3: 0.28)
+    float shiftCutDetTauSec    = 0.0034f; // Collector deflagration burn tau (F8: 3.4 ms, F3: 5.5 ms)
+    float shiftCutDetEta       = 0.24f;   // Afterburn combustion efficiency (F8: 0.25, F3: 0.16)
+    float shiftCutMaxQDotW     = 165000.f;// Safety cap W/bank (F8: 165 kW, F3: 38 kW -> zero clicks!)
+    float shiftCutMaxFuelKg    = 6.5e-5f; // Per-bank collector unburned fuel cap (kg)
+    float autoShiftUpSec       = 0.190f;  // AutoDrive ShiftUp total duration (F8: 0.052, F3: 0.050, F5/F6: 0.245, cars: 0.19-0.22)
+    float autoShiftDownSec     = 0.230f;  // AutoDrive ShiftDown duration (F8: 0.105, F3: 0.145, others: 0.230)
+
+    // T4: Per-Gear / Primary / Drop / Hypoid / Chain Continuous Mesh Acoustics
+    float headDriveGain        = 0.0f;    // Countershaft head pair OR motorcycle straight-cut primary base gain
+    float headCoastGain        = 0.0f;    // Coast-flank asymmetric gain (head/primary)
+    float headSubOrderGain     = 0.0f;    // 0.5x balancer / sub-order (F3: 0.28, F5: 0.22)
+    float headH2Frac           = 0.22f;   // 2nd harmonic fraction
+    float gearDriveGain        = 0.0f;    // Active per-gear mesh master drive gain
+    float gearCoastGain        = 0.0f;    // Active per-gear mesh master coast-flank gain
+    float gearH2Frac           = 0.22f;   // Active gear 2nd harmonic fraction
+    float gearH3Frac           = 0.0f;    // Active gear 3rd harmonic fraction (F6 Splendor 13.70x!)
+    std::array<float, 8> gearScale = { 0, 1, 1, 1, 1, 1, 1, 1 }; // Per-gear tooth-module/contact-ratio weight
+    float dropDriveGain        = 0.0f;    // F8 47/38 drop-gear drive gain
+    float dropCoastGain        = 0.0f;    // F8 47/38 drop-gear coast gain
+    float diffDriveGain        = 0.0f;    // Cars: hypoid/helical FD whine; Bikes: chain polygon tonal gain
+    float diffCoastGain        = 0.0f;    // Coast-flank FD / chain tonal gain
+    float diffH2Frac           = 0.25f;   // Hypoid 2x GMF ratio (F1 GT3 = 0.68!)
+    float frontBevelDriveGain  = 0.0f;    // F8 Haldex front bevel drive gain
+    float frontBevelCoastGain  = 0.0f;    // F8 Haldex front bevel coast gain
+    float chainWhirGain        = 0.0f;    // Bikes: broadband roller whir (F3/F5) OR enclosed chaincase master gain (F6)
+    float chainWhirLoHz        = 1200.0f; // Open-chain whir SVF min freq (Hz)
+    float chainWhirHiHz        = 4800.0f; // Open-chain whir SVF max freq (Hz)
+    float torqueRefDriveNm     = 200.0f;  // Reference drive torque (Nm) for load scaling
+    float torqueRefCoastNm     = 70.0f;   // Reference engine-braking coast torque (Nm)
+    float gearCaseLpHz         = 4200.0f; // Gearbox housing radiation ceiling (cars: 2.4-4.4 kHz; bikes: 6.2-7.0 kHz)
+    float diffCaseLpHz         = 3200.0f; // Rear diff / chain LP ceiling (F6 enclosed chaincase: 5.2 kHz!)
+
+    // T5: Neutral Rollover Chatter & Twin-Plate Floater Chatter
+    float rolloverGain         = 0.0f;    // Base neutral rollover gain (stock flywheel)
+    float highBoostRolloverMult= 1.0f;    // Multiplier in highBoostMode (F2 Supra SMF = 7.2x!)
+    float rolloverMaxRpm       = 1500.0f; // RPM above which countershaft rollover fades out
+    float rolloverLugScale     = 0.0f;    // Low-RPM high-gear lugging rollover factor (F7: 0.85, F1: 0.40)
+    float floaterChatterGain   = 0.0f;    // Dry twin-plate floater chatter (F7: 0.012, F8: 0.016)
+    std::array<float, 4> rollFreqHz = { 455, 1315, 2245, 3260 };
+    std::array<float, 4> rollQ      = { 2.6f, 5.5f, 6.0f, 5.0f }; // Broadband formants (Q <= 6.5 -> ZERO verify_audio spurs!)
+    std::array<float, 4> rollW      = { 0.35f, 0.45f, 0.50f, 0.20f };
+
+    // T6: Driveline Backlash Deadband & Torque-Reversal Thud
+    double lashDeadbandRad     = 0.020;   // Half-width theta_max (rad) at driveshaft/output
+    double lashDeadzoneNm      = 22.0;    // Smooth torque deadzone preventing gentle-cruise chatter
+    float  lashGain            = 0.25f;   // Base lash impact bus gain
+    float  highBoostLashMult   = 1.0f;    // Stage-2 stiffer clutch/mount multiplier (F2: 1.75x)
+    float  lashLoHz            = 105.0f;  // Primary subframe / mount / swingarm thud freq (Hz)
+    float  lashLoQ             = 3.2f;
+    float  lashHiHz            = 580.0f;  // Secondary spline / ring-pinion / chain-slap freq (Hz)
+    float  lashHiQ             = 3.5f;
+    float  lashHiFrac          = 0.18f;   // High-mode relative weight
+
+    // Dual-Bus Mic Routing Matrix [m0=Rear, m1=Cockpit, m2=EngineBay, m3=DynoCell]
+    std::array<float, 4> wShiftCabin   = { 0.08f, 1.00f, 0.20f, 0.25f }; // POST-cabinDirLp in m1!
+    std::array<float, 4> wGearUnder    = { 0.22f, 0.85f, 0.75f, 0.48f }; // PRE-cabinDirLp in m1 (open-air bikes!)
+    std::array<float, 4> wTunnelBypass = { 0.00f, 0.00f, 0.00f, 0.00f }; // POST-cabinDirLp tunnel whine (F8: 0.88, F1: 0.45!)
+    std::array<float, 4> wDiffOrChain  = { 0.65f, 0.60f, 0.20f, 0.55f }; // Rear diff / bike chain
+    std::array<float, 4> wLash         = { 0.35f, 0.95f, 0.35f, 0.45f }; // Subframe / floorpan / swingarm thud
+    float primaryPanR          = 0.50f;   // 0.50=center (cars); 0.55=RHS clutch/primary (bikes!)
+    float chainShiftPanL       = 0.50f;   // 0.50=center (cars); 0.56=LHS chain & foot shifter (bikes!)
+};
+
 // ============================================================================
 // Complete 1:1 Researched Real-World Engine Configuration (Strict SI Units)
 // ============================================================================
@@ -200,6 +334,7 @@ struct EngineConfig {
     double speedGovernorKmh = 0.0;        // optional electronic top-speed governor (0 = none; 299 km/h Hayabusa)
     double tireMu = 1.15;                 // peak longitudinal tire grip mu
     double drivenAxleFrac = 0.60;         // driven-axle vertical load fraction under launch weight transfer
+    GearboxSpec gearbox{};                // 1:1 computed transmission kinematics & acoustics specification
 
     // Stock comparison points. Only published anchors are OEM data.
     double dynoGraphMaxY = 560.0;
@@ -411,6 +546,46 @@ inline EngineConfig makePorscheGT3_992() {
     e.tireMu = 1.18;
     e.drivenAxleFrac = 0.72; // Street Cup 2 launch (~0.85g -> exact 3.7-3.9s 0-100!)
 
+    // F1 Porsche 992 GT3 — Getrag/Porsche GC4.90/95 6-Speed Motorsport Manual Transaxle
+    {
+        auto& g = e.gearbox;
+        g.arch = GearboxArch::HelicalManualTransaxle;
+        g.hasDualMassFlywheel = true;
+        g.hasSynchros = true;
+        g.zIn  = { 0, 12, 21, 25, 32, 37, 42, 0 };
+        g.zOut = { 0, 45, 50, 43, 43, 40, 37, 0 };
+        g.zFdPinionStd = 11; g.zFdRingStd = 44;
+        g.zFdPinionAlt = 10; g.zFdRingAlt = 43;
+        g.primaryRatio = 1.0; g.dropRatio = 1.0;
+        g.inputShaftInertia = 0.0042; g.inputChurnDrag = 0.019; g.impactRefEnergyJ = 1.4;
+        g.shiftGapSec = 0.056f; g.shiftGapN1Sec = 0.068f;
+        g.shiftPulseWidthLoMs = 1.8f; g.shiftPulseWidthHiMs = 0.75f;
+        g.shiftBusGain = 0.36f; g.shiftS2Boost = 1.40f; g.shiftCabinFrac = 0.88f;
+        g.synchroChirpGain = 0.065f; g.synchroChirpLoHz = 2750.0f; g.synchroChirpHiHz = 3850.0f;
+        g.shiftFreqHz = { 405.0f, 820.0f, 1180.0f, 1605.0f, 2870.0f };
+        g.shiftQ      = { 4.5f, 5.8f, 8.5f, 8.0f, 13.5f };
+        g.shiftS1W    = { 0.42f, 0.40f, 0.70f, 0.58f, 0.55f };
+        g.shiftS2W    = { 0.58f, 0.64f, 0.58f, 0.72f, 0.68f };
+        g.shiftN1W    = { 0.85f, 0.78f, 0.68f, 0.78f, 0.72f };
+        g.autoShiftUpSec = 0.190f; g.autoShiftDownSec = 0.230f;
+        g.gearDriveGain = 0.0115f; g.gearCoastGain = 0.0245f; g.gearH2Frac = 0.24f;
+        g.gearScale = { 0.0f, 2.50f, 1.15f, 1.00f, 0.92f, 0.85f, 0.78f, 0.0f };
+        g.diffDriveGain = 0.0090f; g.diffCoastGain = 0.0220f; g.diffH2Frac = 0.68f;
+        g.torqueRefDriveNm = 360.0f; g.torqueRefCoastNm = 95.0f;
+        g.gearCaseLpHz = 4400.0f; g.diffCaseLpHz = 3800.0f;
+        g.rolloverGain = 0.016f; g.rolloverMaxRpm = 1500.0f; g.rolloverLugScale = 0.40f;
+        g.rollFreqHz = { 440.0f, 1280.0f, 2180.0f, 3150.0f };
+        g.rollQ      = { 2.6f, 5.5f, 6.0f, 5.0f };
+        g.rollW      = { 0.35f, 0.45f, 0.50f, 0.22f };
+        g.lashDeadbandRad = 0.0096; g.lashDeadzoneNm = 24.0;
+        g.lashGain = 0.28f; g.lashLoHz = 95.0f; g.lashLoQ = 3.2f; g.lashHiHz = 580.0f; g.lashHiQ = 3.5f; g.lashHiFrac = 0.20f;
+        g.wShiftCabin   = { 0.04f, 1.00f, 0.12f, 0.15f };
+        g.wGearUnder    = { 0.26f, 0.85f, 0.72f, 0.50f };
+        g.wTunnelBypass = { 0.00f, 0.45f, 0.00f, 0.00f };
+        g.wDiffOrChain  = { 0.30f, 0.85f, 0.55f, 0.52f };
+        g.wLash         = { 0.18f, 1.00f, 0.40f, 0.30f };
+    }
+
     e.dynoGraphMaxY = 560.0;
     e.factoryDynoRef = {
         { 1500.0, 295.0,  63.0 }, { 2000.0, 325.0,  92.5 }, { 3000.0, 372.0, 158.8 },
@@ -544,6 +719,52 @@ inline EngineConfig makeToyotaSupra_2JZGTE() {
     e.maxClutchTorque = 950.0;
     e.tireMu = 1.32;
     e.drivenAxleFrac = 0.70; // 255 Potenza RWD weight transfer (~0.92g launch)
+
+    // F2 Toyota Supra MK4 — Getrag V160 6-Speed Countershaft Manual (Stock DMF / Stage-2 SMF!)
+    {
+        auto& g = e.gearbox;
+        g.arch = GearboxArch::HelicalManualCountershaft;
+        g.hasDualMassFlywheel = true;
+        g.smfInHighBoost = true;
+        g.hasSynchros = true;
+        g.directDriveGear = 5;
+        g.zHeadIn = 29; g.zHeadOut = 37;
+        g.zIn  = { 0, 14, 20, 28, 35, 0, 37, 0 };
+        g.zOut = { 0, 42, 37, 37, 36, 0, 23, 0 };
+        g.zFdPinionStd = 15; g.zFdRingStd = 47;
+        g.zFdPinionAlt = 15; g.zFdRingAlt = 49;
+        g.primaryRatio = 1.0; g.dropRatio = 1.0;
+        g.inputShaftInertia = 0.0095; g.inputChurnDrag = 0.043; g.impactRefEnergyJ = 3.5;
+        g.shiftGapSec = 0.068f; g.shiftGapN1Sec = 0.095f;
+        g.shiftPulseWidthLoMs = 2.6f; g.shiftPulseWidthHiMs = 0.95f;
+        g.shiftBusGain = 0.24f; g.shiftS2Boost = 1.28f; g.shiftCabinFrac = 0.84f;
+        g.synchroChirpGain = 0.028f; g.synchroChirpLoHz = 2500.0f; g.synchroChirpHiHz = 3450.0f;
+        g.shiftFreqHz = { 115.0f, 520.0f, 860.0f, 1425.0f, 2380.0f };
+        g.shiftQ      = { 3.5f, 5.5f, 4.5f, 8.5f, 9.0f };
+        g.shiftS1W    = { 0.42f, 0.40f, 0.55f, 0.42f, 0.30f };
+        g.shiftS2W    = { 0.65f, 0.68f, 0.42f, 0.55f, 0.38f };
+        g.shiftN1W    = { 0.82f, 0.75f, 0.48f, 0.58f, 0.35f };
+        g.autoShiftUpSec = 0.190f; g.autoShiftDownSec = 0.230f;
+        g.headDriveGain = 0.0042f; g.headCoastGain = 0.0052f; g.headH2Frac = 0.18f;
+        g.gearDriveGain = 0.0085f; g.gearCoastGain = 0.0110f; g.gearH2Frac = 0.20f;
+        g.gearScale = { 0.0f, 1.00f, 0.80f, 0.47f, 0.31f, 0.00f, 0.28f, 0.0f };
+        g.diffDriveGain = 0.0028f; g.diffCoastGain = 0.0042f; g.diffH2Frac = 0.22f;
+        g.torqueRefDriveNm = 340.0f; g.torqueRefCoastNm = 85.0f;
+        g.gearCaseLpHz = 3200.0f; g.diffCaseLpHz = 2800.0f;
+        g.rolloverGain = 0.0055f; g.highBoostRolloverMult = 7.2f;
+        g.rolloverMaxRpm = 1450.0f; g.rolloverLugScale = 0.55f;
+        g.rollFreqHz = { 455.0f, 1315.0f, 2245.0f, 3260.0f };
+        g.rollQ      = { 2.6f, 5.5f, 6.0f, 5.0f };
+        g.rollW      = { 0.38f, 0.48f, 0.52f, 0.22f };
+        g.lashDeadbandRad = 0.0200; g.lashDeadzoneNm = 22.0;
+        g.lashGain = 0.22f; g.highBoostLashMult = 1.75f;
+        g.lashLoHz = 102.0f; g.lashLoQ = 3.2f; g.lashHiHz = 580.0f; g.lashHiQ = 3.5f; g.lashHiFrac = 0.18f;
+        g.wShiftCabin   = { 0.12f, 1.00f, 0.35f, 0.38f };
+        g.wGearUnder    = { 0.20f, 0.75f, 1.05f, 0.52f };
+        g.wTunnelBypass = { 0.00f, 0.25f, 0.00f, 0.00f };
+        g.wDiffOrChain  = { 0.78f, 0.55f, 0.12f, 0.50f };
+        g.wLash         = { 0.62f, 0.95f, 0.32f, 0.55f };
+    }
 
     // Official USDM Stock 2JZ-GTE Curve (325 PS / 320 hp @ 5,600 RPM, 440 Nm @ 4,000 RPM)
     e.dynoGraphMaxY = 660.0;
@@ -679,6 +900,55 @@ inline EngineConfig makeSuzukiHayabusa_Gen3() {
     e.speedGovernorKmh = 299.0;      // Factory Gentlemen's Agreement 299 km/h electronic governor!
     e.tireMu = 1.18;
     e.drivenAxleFrac = 0.80; // Wheelie-limited hypersport (~0.94g launch -> 3.0-3.2s 0-100!)
+
+    // F3 Suzuki Hayabusa Gen 3 — 6-Speed Sequential Dog-Box + Wet Slipper Clutch + S.I.R.S. Bi-Directional Quickshifter
+    {
+        auto& g = e.gearbox;
+        g.arch = GearboxArch::SequentialDogBox;
+        g.hasWetClutch = true;
+        g.hasSynchros = false;
+        g.hasQuickshifter = true;
+        g.hasShiftSparkCut = true;
+        g.neutralBetween1And2 = true;
+        g.numDogs = 4;
+        g.zHeadIn = 52; g.zHeadOut = 83;
+        g.zIn  = { 0, 13, 16, 19, 21, 22, 23, 0 };
+        g.zOut = { 0, 34, 31, 29, 27, 25, 24, 0 };
+        g.zFdPinionStd = 18; g.zFdRingStd = 43;
+        g.zFdPinionAlt = 18; g.zFdRingAlt = 46;
+        g.chainLinks = 114;
+        g.primaryRatio = 83.0 / 52.0; g.dropRatio = 1.0;
+        g.inputShaftInertia = 0.00185; g.inputChurnDrag = 0.0085;
+        g.wetClutchViscWarm = 0.0078; g.wetClutchViscExp = 0.65; g.impactRefEnergyJ = 1.8;
+        g.shiftGapSec = 0.012f; g.shiftGapN1Sec = 0.032f;
+        g.shiftPulseWidthLoMs = 2.8f; g.shiftPulseWidthHiMs = 0.80f;
+        g.shiftBusGain = 0.26f; g.shiftS2Boost = 1.35f; g.shiftCabinFrac = 0.85f;
+        g.shiftFreqHz = { 265.0f, 610.0f, 840.0f, 1420.0f, 3950.0f };
+        g.shiftQ      = { 3.2f, 4.5f, 4.5f, 6.8f, 3.5f };
+        g.shiftS1W    = { 0.32f, 0.35f, 0.58f, 0.48f, 0.25f };
+        g.shiftS2W    = { 0.22f, 0.48f, 0.42f, 0.80f, 0.32f };
+        g.shiftN1W    = { 1.00f, 0.82f, 0.55f, 0.68f, 0.28f };
+        g.shiftCutSec = { 0.056f, 0.056f, 0.050f, 0.048f, 0.046f, 0.044f, 0.044f };
+        g.shiftCutFuelFrac = 0.78f; g.shiftCutDetTauSec = 0.0028f;
+        g.shiftCutDetEta = 0.42f; g.shiftCutMaxQDotW = 160000.0f; g.shiftCutMaxFuelKg = 9.0e-5f;
+        g.autoShiftUpSec = 0.050f; g.autoShiftDownSec = 0.145f;
+        g.headDriveGain = 0.0330f; g.headCoastGain = 0.0480f; g.headSubOrderGain = 0.28f; g.headH2Frac = 0.22f;
+        g.gearDriveGain = 0.0240f; g.gearCoastGain = 0.0365f; g.gearH2Frac = 0.22f;
+        g.gearScale = { 0.0f, 1.08f, 1.00f, 0.88f, 0.79f, 0.75f, 0.83f, 0.0f };
+        g.diffDriveGain = 0.0200f; g.diffCoastGain = 0.0310f; g.diffH2Frac = 0.38f;
+        g.chainWhirGain = 0.014f; g.chainWhirLoHz = 1200.0f; g.chainWhirHiHz = 4800.0f;
+        g.torqueRefDriveNm = 120.0f; g.torqueRefCoastNm = 42.0f;
+        g.gearCaseLpHz = 7000.0f; g.diffCaseLpHz = 6800.0f;
+        g.rolloverGain = 0.0015f; g.rolloverMaxRpm = 1750.0f;
+        g.lashDeadbandRad = 0.0250; g.lashDeadzoneNm = 10.0;
+        g.lashGain = 0.14f; g.lashLoHz = 320.0f; g.lashLoQ = 3.2f; g.lashHiHz = 1650.0f; g.lashHiQ = 3.8f; g.lashHiFrac = 0.24f;
+        g.wShiftCabin   = { 0.45f, 0.95f, 1.20f, 0.65f };
+        g.wGearUnder    = { 0.38f, 0.88f, 1.18f, 0.60f };
+        g.wTunnelBypass = { 0.00f, 0.00f, 0.00f, 0.00f };
+        g.wDiffOrChain  = { 0.55f, 0.62f, 0.42f, 0.72f };
+        g.wLash         = { 0.45f, 0.85f, 0.60f, 0.50f };
+        g.primaryPanR = 0.55f; g.chainShiftPanL = 0.57f;
+    }
 
     // Official Suzuki Hayabusa Gen 3 Dyno Reference (190 PS @ 9,700 RPM, 150 Nm @ 7,000 RPM)
     e.dynoGraphMaxY = 220.0;
@@ -820,6 +1090,42 @@ inline EngineConfig makeMarutiSwift_K12N() {
     e.tireMu = 1.05;
     e.drivenAxleFrac = 0.64; // FWD street launch (~0.67g)
 
+    // F4 Maruti Suzuki Swift K12N — Refined Cable-Operated 5-Speed Manual FWD Transaxle
+    {
+        auto& g = e.gearbox;
+        g.arch = GearboxArch::HelicalManualTransaxle;
+        g.hasSynchros = true;
+        g.zIn  = { 0, 11, 21, 25, 35, 33, 0, 0 };
+        g.zOut = { 0, 39, 40, 32, 32, 25, 0, 0 };
+        g.zFdPinionStd = 18; g.zFdRingStd = 79;
+        g.zFdPinionAlt = 16; g.zFdRingAlt = 75;
+        g.primaryRatio = 1.0; g.dropRatio = 1.0;
+        g.inputShaftInertia = 0.0022; g.inputChurnDrag = 0.012; g.impactRefEnergyJ = 1.2;
+        g.shiftGapSec = 0.050f; g.shiftGapN1Sec = 0.050f;
+        g.shiftPulseWidthLoMs = 1.6f; g.shiftPulseWidthHiMs = 0.65f;
+        g.shiftBusGain = 0.088f; g.shiftS2Boost = 1.18f; g.shiftCabinFrac = 0.96f;
+        g.cableRustleGain = 0.0055f;
+        g.shiftFreqHz = { 205.0f, 450.0f, 960.0f, 2380.0f, 3520.0f };
+        g.shiftQ      = { 2.1f, 3.0f, 3.6f, 5.0f, 4.2f };
+        g.shiftS1W    = { 0.25f, 0.35f, 0.55f, 0.62f, 0.45f };
+        g.shiftS2W    = { 0.32f, 0.48f, 0.45f, 0.72f, 0.58f };
+        g.shiftN1W    = { 0.38f, 0.52f, 0.48f, 0.70f, 0.55f };
+        g.autoShiftUpSec = 0.215f; g.autoShiftDownSec = 0.230f;
+        g.gearDriveGain = 0.0042f; g.gearCoastGain = 0.0055f; g.gearH2Frac = 0.16f;
+        g.gearScale = { 0.0f, 1.00f, 0.26f, 0.24f, 0.13f, 0.11f, 0.0f, 0.0f };
+        g.diffDriveGain = 0.0020f; g.diffCoastGain = 0.0026f; g.diffH2Frac = 0.14f;
+        g.torqueRefDriveNm = 95.0f; g.torqueRefCoastNm = 28.0f;
+        g.gearCaseLpHz = 2400.0f; g.diffCaseLpHz = 2200.0f;
+        g.rolloverGain = 0.00045f; g.rolloverMaxRpm = 1250.0f;
+        g.lashDeadbandRad = 0.0450; g.lashDeadzoneNm = 4.5;
+        g.lashGain = 0.035f; g.lashLoHz = 108.0f; g.lashLoQ = 2.6f; g.lashHiHz = 290.0f; g.lashHiQ = 3.0f; g.lashHiFrac = 0.12f;
+        g.wShiftCabin   = { 0.00f, 1.00f, 0.05f, 0.12f };
+        g.wGearUnder    = { 0.06f, 0.55f, 1.00f, 0.32f };
+        g.wTunnelBypass = { 0.00f, 0.00f, 0.00f, 0.00f };
+        g.wDiffOrChain  = { 0.06f, 0.55f, 0.90f, 0.30f };
+        g.wLash         = { 0.08f, 0.85f, 0.65f, 0.35f };
+    }
+
     // Official Maruti Suzuki K12N DualJet Factory Curve (89.7 PS @ 6,000 RPM, 113.0 Nm @ 4,400 RPM)
     e.dynoGraphMaxY = 140.0;
     e.factoryDynoRef = {
@@ -959,6 +1265,51 @@ inline EngineConfig makeRoyalEnfield_650() {
     e.maxClutchTorque = 115.0;
     e.tireMu = 1.12;
     e.drivenAxleFrac = 0.76;
+
+    // F5 Royal Enfield Interceptor 650 — 6-Speed Constant-Mesh Dog-Box + Wet Slip-Assist Clutch
+    {
+        auto& g = e.gearbox;
+        g.arch = GearboxArch::SequentialDogBox;
+        g.hasWetClutch = true;
+        g.hasSynchros = false;
+        g.neutralBetween1And2 = true;
+        g.numDogs = 4;
+        g.zHeadIn = 39; g.zHeadOut = 80;
+        g.zIn  = { 0, 13, 16, 21, 21, 25, 26, 0 };
+        g.zOut = { 0, 34, 29, 30, 25, 26, 25, 0 };
+        g.zFdPinionStd = 15; g.zFdRingStd = 38;
+        g.zFdPinionAlt = 14; g.zFdRingAlt = 38;
+        g.chainLinks = 100;
+        g.primaryRatio = 80.0 / 39.0; g.dropRatio = 1.0;
+        g.inputShaftInertia = 0.00145; g.inputChurnDrag = 0.020;
+        g.wetClutchViscWarm = 0.0115; g.wetClutchViscExp = 0.65; g.impactRefEnergyJ = 0.45;
+        g.shiftGapSec = 0.011f; g.shiftGapN1Sec = 0.022f;
+        g.shiftPulseWidthLoMs = 2.6f; g.shiftPulseWidthHiMs = 0.90f;
+        g.shiftBusGain = 0.24f; g.shiftS2Boost = 1.28f; g.shiftCabinFrac = 0.85f;
+        g.shiftRecoilDelaySec = 0.012f; g.shiftRecoilGain = 0.28f;
+        g.shiftFreqHz = { 235.0f, 710.0f, 1010.0f, 1840.0f, 2620.0f };
+        g.shiftQ      = { 3.6f, 5.8f, 6.4f, 6.2f, 6.8f };
+        g.shiftS1W    = { 0.35f, 0.40f, 0.55f, 0.45f, 0.28f };
+        g.shiftS2W    = { 0.55f, 0.62f, 0.45f, 0.58f, 0.35f };
+        g.shiftN1W    = { 0.98f, 0.78f, 0.52f, 0.55f, 0.28f };
+        g.autoShiftUpSec = 0.250f; g.autoShiftDownSec = 0.245f;
+        g.headDriveGain = 0.0132f; g.headCoastGain = 0.0235f; g.headSubOrderGain = 0.22f; g.headH2Frac = 0.22f;
+        g.gearDriveGain = 0.0086f; g.gearCoastGain = 0.0132f; g.gearH2Frac = 0.22f;
+        g.gearScale = { 0.0f, 0.79f, 0.86f, 1.00f, 0.98f, 1.07f, 1.12f, 0.0f };
+        g.diffDriveGain = 0.0072f; g.diffCoastGain = 0.0112f; g.diffH2Frac = 0.42f;
+        g.chainWhirGain = 0.0055f; g.chainWhirLoHz = 1100.0f; g.chainWhirHiHz = 4200.0f;
+        g.torqueRefDriveNm = 50.0f; g.torqueRefCoastNm = 18.0f;
+        g.gearCaseLpHz = 6800.0f; g.diffCaseLpHz = 6200.0f;
+        g.rolloverGain = 0.0015f; g.rolloverMaxRpm = 1700.0f;
+        g.lashDeadbandRad = 0.0420; g.lashDeadzoneNm = 5.0;
+        g.lashGain = 0.12f; g.lashLoHz = 185.0f; g.lashLoQ = 3.2f; g.lashHiHz = 1450.0f; g.lashHiQ = 3.8f; g.lashHiFrac = 0.22f;
+        g.wShiftCabin   = { 0.35f, 1.00f, 1.22f, 0.70f };
+        g.wGearUnder    = { 0.25f, 0.92f, 1.18f, 0.70f };
+        g.wTunnelBypass = { 0.00f, 0.00f, 0.00f, 0.00f };
+        g.wDiffOrChain  = { 0.68f, 0.72f, 0.55f, 0.88f };
+        g.wLash         = { 0.42f, 0.85f, 0.55f, 0.52f };
+        g.primaryPanR = 0.55f; g.chainShiftPanL = 0.56f;
+    }
 
     // Official Royal Enfield 650 Twin Factory Dyno Curve (47.6 PS @ 7,250 RPM, 52.3 Nm @ 5,150 RPM)
     e.dynoGraphMaxY = 72.0;
@@ -1100,6 +1451,51 @@ inline EngineConfig makeHeroSplendor_100() {
     e.maxClutchTorque = 48.0;        // Wet multi-plate + rubber cush-drive peak capacity (100% locked in 3rd gear!)
     e.tireMu = 1.05;
     e.drivenAxleFrac = 0.74;
+
+    // F6 Hero Splendor Plus 97.2cc — 4-Speed Heel-Toe Constant-Mesh Dog-Box + Full Pressed-Steel Enclosed Chaincase
+    {
+        auto& g = e.gearbox;
+        g.arch = GearboxArch::SequentialDogBox;
+        g.hasWetClutch = true;
+        g.hasSynchros = false;
+        g.hasEnclosedChaincase = true;
+        g.numDogs = 3;
+        g.zHeadIn = 18; g.zHeadOut = 67;
+        g.zIn  = { 0, 11, 17, 21, 24, 0, 0, 0 };
+        g.zOut = { 0, 35, 29, 26, 23, 0, 0, 0 };
+        g.zFdPinionStd = 14; g.zFdRingStd = 44;
+        g.zFdPinionAlt = 15; g.zFdRingAlt = 44;
+        g.chainLinks = 108;
+        g.primaryRatio = 67.0 / 18.0; g.dropRatio = 1.0;
+        g.inputShaftInertia = 0.00085; g.inputChurnDrag = 0.0042;
+        g.wetClutchViscWarm = 0.0024; g.wetClutchViscExp = 0.65; g.impactRefEnergyJ = 0.55;
+        g.shiftGapSec = 0.017f; g.shiftGapN1Sec = 0.015f;
+        g.shiftPulseWidthLoMs = 1.9f; g.shiftPulseWidthHiMs = 0.75f;
+        g.shiftBusGain = 0.15f; g.shiftS2Boost = 1.18f; g.shiftCabinFrac = 0.85f;
+        g.shiftRecoilDelaySec = 0.0085f; g.shiftRecoilGain = 0.26f;
+        g.shiftFreqHz = { 198.0f, 490.0f, 920.0f, 1450.0f, 2280.0f };
+        g.shiftQ      = { 2.4f, 6.2f, 9.0f, 10.5f, 11.0f };
+        g.shiftS1W    = { 0.25f, 0.38f, 0.58f, 0.52f, 0.36f };
+        g.shiftS2W    = { 0.35f, 0.52f, 0.48f, 0.65f, 0.48f };
+        g.shiftN1W    = { 0.48f, 0.56f, 0.50f, 0.62f, 0.45f };
+        g.autoShiftUpSec = 0.240f; g.autoShiftDownSec = 0.240f;
+        g.headDriveGain = 0.0231f; g.headCoastGain = 0.0265f; g.headH2Frac = 0.22f;
+        g.gearDriveGain = 0.0210f; g.gearCoastGain = 0.0095f; g.gearH2Frac = 0.26f; g.gearH3Frac = 0.14f;
+        g.gearScale = { 0.0f, 1.00f, 0.72f, 0.45f, 0.34f, 0.0f, 0.0f, 0.0f };
+        g.diffDriveGain = 0.0035f; g.diffCoastGain = 0.0040f; g.diffH2Frac = 0.35f;
+        g.chainWhirGain = 0.028f; g.chainWhirLoHz = 900.0f; g.chainWhirHiHz = 3600.0f;
+        g.torqueRefDriveNm = 8.0f; g.torqueRefCoastNm = 3.0f;
+        g.gearCaseLpHz = 6200.0f; g.diffCaseLpHz = 5200.0f;
+        g.rolloverGain = 0.0010f; g.rolloverMaxRpm = 1850.0f;
+        g.lashDeadbandRad = 0.0450; g.lashDeadzoneNm = 1.2;
+        g.lashGain = 0.09f; g.lashLoHz = 198.0f; g.lashLoQ = 3.0f; g.lashHiHz = 1720.0f; g.lashHiQ = 4.2f; g.lashHiFrac = 0.24f;
+        g.wShiftCabin   = { 0.38f, 1.05f, 1.22f, 0.52f };
+        g.wGearUnder    = { 0.32f, 0.95f, 1.18f, 0.45f };
+        g.wTunnelBypass = { 0.00f, 0.00f, 0.00f, 0.00f };
+        g.wDiffOrChain  = { 0.48f, 0.78f, 0.62f, 0.42f };
+        g.wLash         = { 0.35f, 0.80f, 0.50f, 0.40f };
+        g.primaryPanR = 0.55f; g.chainShiftPanL = 0.57f;
+    }
 
     // Official Hero Splendor Plus BS6 FI Dyno Reference (8.02 PS @ 8,000 RPM, 8.05 Nm @ 6,000 RPM)
     e.dynoGraphMaxY = 12.0;
@@ -1255,6 +1651,50 @@ inline EngineConfig makeDodgeHellcat_62V8() {
     e.tireMu = 1.15;
     e.drivenAxleFrac = 0.72; // 275 P Zero RWD street launch (~0.83g -> exact 3.7-3.9s 0-100!)
 
+    // F7 Dodge Challenger SRT Hellcat — Tremec TR-6060 6-Speed Heavy-Duty Countershaft + Dry Twin-Disc + 230mm Hypoid LSD
+    {
+        auto& g = e.gearbox;
+        g.arch = GearboxArch::HelicalManualCountershaft;
+        g.hasDryTwinPlate = true;
+        g.hasSynchros = true;
+        g.directDriveGear = 4;
+        g.zHeadIn = 31; g.zHeadOut = 36;
+        g.zIn  = { 0, 19, 25, 35, 0, 41, 61, 0 };
+        g.zOut = { 0, 37, 34, 36, 0, 27, 33, 0 };
+        g.zFdPinionStd = 10; g.zFdRingStd = 37;
+        g.zFdPinionAlt = 10; g.zFdRingAlt = 39;
+        g.primaryRatio = 1.0; g.dropRatio = 1.0;
+        g.inputShaftInertia = 0.0145; g.inputChurnDrag = 0.042; g.impactRefEnergyJ = 6.0;
+        g.shiftGapSec = 0.095f; g.shiftGapN1Sec = 0.060f;
+        g.shiftPulseWidthLoMs = 3.0f; g.shiftPulseWidthHiMs = 1.00f;
+        g.shiftBusGain = 0.26f; g.shiftS2Boost = 1.32f; g.shiftCabinFrac = 0.85f;
+        g.synchroChirpGain = 0.022f; g.synchroChirpLoHz = 2350.0f; g.synchroChirpHiHz = 3300.0f;
+        g.shiftFreqHz = { 155.0f, 350.0f, 585.0f, 1440.0f, 2040.0f };
+        g.shiftQ      = { 2.3f, 4.0f, 6.2f, 10.5f, 10.0f };
+        g.shiftS1W    = { 0.48f, 0.45f, 0.55f, 0.42f, 0.28f };
+        g.shiftS2W    = { 0.72f, 0.70f, 0.48f, 0.55f, 0.38f };
+        g.shiftN1W    = { 0.85f, 0.78f, 0.50f, 0.55f, 0.35f };
+        g.autoShiftUpSec = 0.220f; g.autoShiftDownSec = 0.230f;
+        g.headDriveGain = 0.0043f; g.headCoastGain = 0.0054f; g.headH2Frac = 0.18f;
+        g.gearDriveGain = 0.0095f; g.gearCoastGain = 0.0119f; g.gearH2Frac = 0.22f;
+        g.gearScale = { 0.0f, 1.00f, 0.82f, 0.52f, 0.00f, 0.35f, 0.25f, 0.0f };
+        g.diffDriveGain = 0.0115f; g.diffCoastGain = 0.0235f; g.diffH2Frac = 0.28f;
+        g.torqueRefDriveNm = 650.0f; g.torqueRefCoastNm = 145.0f;
+        g.gearCaseLpHz = 3800.0f; g.diffCaseLpHz = 2600.0f;
+        g.rolloverGain = 0.038f; g.rolloverMaxRpm = 1450.0f; g.rolloverLugScale = 0.85f;
+        g.floaterChatterGain = 0.012f;
+        g.rollFreqHz = { 420.0f, 1240.0f, 2120.0f, 3050.0f };
+        g.rollQ      = { 2.6f, 5.2f, 5.8f, 4.8f };
+        g.rollW      = { 0.42f, 0.48f, 0.45f, 0.20f };
+        g.lashDeadbandRad = 0.0190; g.lashDeadzoneNm = 32.0;
+        g.lashGain = 0.34f; g.lashLoHz = 105.0f; g.lashLoQ = 3.2f; g.lashHiHz = 305.0f; g.lashHiQ = 3.5f; g.lashHiFrac = 0.22f;
+        g.wShiftCabin   = { 0.08f, 1.00f, 0.22f, 0.28f };
+        g.wGearUnder    = { 0.20f, 0.82f, 0.92f, 0.50f };
+        g.wTunnelBypass = { 0.00f, 0.20f, 0.00f, 0.00f };
+        g.wDiffOrChain  = { 0.90f, 0.82f, 0.10f, 0.58f };
+        g.wLash         = { 0.85f, 0.92f, 0.24f, 0.62f };
+    }
+
     // Official Stock SRT Hellcat 6.2L Dyno Reference (727 PS / 717 hp @ 6,000 RPM, 881 Nm / 650 lb-ft @ 4,800 RPM)
     e.dynoGraphMaxY = 1040.0;
     e.factoryDynoRef = {
@@ -1395,12 +1835,12 @@ inline EngineConfig makeLamborghiniAventador_SVJ() {
     e.blockFreqs[0] = 980.0f; e.blockFreqs[1] = 2040.0f; e.blockFreqs[2] = 3580.0f; // Rigid open-deck Al-Si V12 block
     e.valveFreqs[0] = 4700.0f; e.valveFreqs[1] = 7350.0f;                           // Crisp 48-valve Ti valvetrain
 
-    // Exact Official Graziano 7-Speed ISR Ratios & 2.867 Rear Final Drive + Haldex Gen IV AWD
+    // Exact Official Graziano 7-Speed ISR Ratios & True Overall Rear Reduction: (47/38 drop) * (43/15 RDM) = 3.545614!
     e.numGears = 7;
     e.isMotorcycle = false;
     e.gearRatios = { 0.0, 3.909, 2.438, 1.810, 1.458, 1.185, 0.967, 0.844 };
-    e.finalDriveStd = 2.867;         // Exact official Aventador SVJ rear final drive
-    e.finalDriveAlt = 3.080;         // Shorter optional track/hillclimb final drive
+    e.finalDriveStd = (47.0 / 38.0) * (43.0 / 15.0); // Exact 3.545614 (47/38 ISR internal drop x 43/15 RDM bevel!)
+    e.finalDriveAlt = 3.810;                         // Shorter optional track/hillclimb overall final drive
     e.rearTireRadius = 0.3495;       // Exact 355/25 ZR21 Pirelli P Zero Trofeo R dynamic loaded radius
     e.vehicleMassKg = 1650.0;        // 1,525 kg dry + ~50 kg fluids/fuel + 75 kg driver = 1,650 kg
     e.aeroCdA = 0.775;               // ALA 2.0 active low-drag straight-line stall mode (Cd ~0.362 * 2.14 m^2 -> >352 km/h!)
@@ -1410,6 +1850,57 @@ inline EngineConfig makeLamborghiniAventador_SVJ() {
     e.maxClutchTorque = 1080.0;      // Twin-plate dry ISR racing clutch
     e.tireMu = 1.38;                 // OEM Pirelli P Zero Trofeo R (SVJ Nürburgring 6:44 spec!)
     e.drivenAxleFrac = 0.98;         // Haldex Gen IV AWD launch traction (~1.35g -> exact 2.8 s 0-100 km/h!)
+
+    // F8 Lamborghini Aventador SVJ — Graziano 7-Speed 60-bar Automated Single-Clutch ISR + 47/38 Drop + Haldex Gen IV AWD
+    {
+        auto& g = e.gearbox;
+        g.arch = GearboxArch::AutomatedSingleClutchISR;
+        g.hasDryTwinPlate = true;
+        g.hasSynchros = true;
+        g.hasAutomatedClutch = true;
+        g.hasShiftSparkCut = true;
+        g.zIn  = { 0, 11, 16, 21, 24, 27, 30, 32 };
+        g.zOut = { 0, 43, 39, 38, 35, 32, 29, 27 };
+        g.zDropIn = 38; g.zDropOut = 47;
+        g.zFdPinionStd = 15; g.zFdRingStd = 43;
+        g.zFdPinionAlt = 15; g.zFdRingAlt = 46;
+        g.zFrontBevelPin = 11;
+        g.primaryRatio = 1.0; g.dropRatio = 47.0 / 38.0;
+        g.inputShaftInertia = 0.0048; g.inputChurnDrag = 0.022; g.impactRefEnergyJ = 2.0;
+        g.shiftGapSec = 0.044f; g.shiftGapN1Sec = 0.048f;
+        g.shiftPulseWidthLoMs = 3.6f; g.shiftPulseWidthHiMs = 1.10f;
+        g.shiftBusGain = 0.34f; g.shiftS2Boost = 1.45f; g.shiftCabinFrac = 0.90f;
+        g.shiftRecoilDelaySec = 0.034f; g.shiftRecoilGain = 0.45f;
+        g.synchroChirpGain = 0.030f; g.synchroChirpLoHz = 2600.0f; g.synchroChirpHiHz = 3650.0f;
+        g.shiftFreqHz = { 108.0f, 242.0f, 840.0f, 1160.0f, 2150.0f };
+        g.shiftQ      = { 2.6f, 5.0f, 6.5f, 8.0f, 9.5f };
+        g.shiftS1W    = { 0.45f, 0.42f, 0.58f, 0.52f, 0.38f };
+        g.shiftS2W    = { 1.05f, 0.95f, 0.55f, 0.68f, 0.45f };
+        g.shiftN1W    = { 1.15f, 1.00f, 0.58f, 0.65f, 0.42f };
+        g.shiftCutSec = { 0.048f, 0.048f, 0.048f, 0.048f, 0.048f, 0.048f, 0.048f };
+        g.shiftCutFuelFrac = 0.50f; g.shiftCutDetTauSec = 0.0030f;
+        g.shiftCutDetEta = 0.30f; g.shiftCutMaxQDotW = 245000.0f; g.shiftCutMaxFuelKg = 9.0e-5f;
+        g.autoShiftUpSec = 0.052f; g.autoShiftDownSec = 0.105f;
+        g.gearDriveGain = 0.0042f; g.gearCoastGain = 0.0078f; g.gearH2Frac = 0.24f;
+        g.gearScale = { 0.0f, 1.30f, 1.15f, 1.00f, 0.95f, 0.90f, 0.85f, 0.80f };
+        g.dropDriveGain = 0.0036f; g.dropCoastGain = 0.0065f;
+        g.diffDriveGain = 0.0115f; g.diffCoastGain = 0.0225f; g.diffH2Frac = 0.34f;
+        g.frontBevelDriveGain = 0.0058f; g.frontBevelCoastGain = 0.0110f;
+        g.torqueRefDriveNm = 540.0f; g.torqueRefCoastNm = 130.0f;
+        g.gearCaseLpHz = 4400.0f; g.diffCaseLpHz = 3800.0f;
+        g.rolloverGain = 0.014f; g.rolloverMaxRpm = 1450.0f; g.floaterChatterGain = 0.016f;
+        g.rollFreqHz = { 430.0f, 1290.0f, 2200.0f, 3180.0f };
+        g.rollQ      = { 2.6f, 5.4f, 6.0f, 4.8f };
+        g.rollW      = { 0.35f, 0.46f, 0.48f, 0.22f };
+        g.lashDeadbandRad = 0.0160; g.lashDeadzoneNm = 28.0;
+        g.lashGain = 0.30f; g.lashLoHz = 102.0f; g.lashLoQ = 3.0f; g.lashHiHz = 420.0f; g.lashHiQ = 3.5f; g.lashHiFrac = 0.20f;
+        g.wShiftCabin   = { 0.16f, 1.00f, 0.55f, 0.36f };
+        g.wGearUnder    = { 0.15f, 0.30f, 0.75f, 0.45f };
+        g.wTunnelBypass = { 0.00f, 0.88f, 0.00f, 0.00f };
+        g.wDiffOrChain  = { 0.22f, 0.25f, 0.50f, 0.52f };
+        g.wLash         = { 0.20f, 1.00f, 0.42f, 0.35f };
+        g.primaryPanR = 0.52f; g.chainShiftPanL = 0.52f;
+    }
 
     // Official Lamborghini Aventador SVJ Factory Dyno Curve (770 PS @ 8,500 RPM, 720 Nm @ 6,750 RPM)
     e.dynoGraphMaxY = 840.0;

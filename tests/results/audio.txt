@@ -16,7 +16,7 @@ F7_wot_high_m3 5-lobe order -22.7 dB rel total
 F7_highboost_wot_m3 5-lobe order -25.6 dB rel total
 F8 mic 0 valve change -21.57 dB
 F8 mic 1 valve change -14.46 dB
-F8 mic 2 valve change -13.88 dB
+F8 mic 2 valve change -13.89 dB
 F8 mic 3 valve change -21.45 dB
 F2_highboost_lift_m0 pulses=7 early=15.4 late=12.8 Hz valley=8.5dB
 F2_highboost_lift_m1 pulses=7 early=15.4 late=12.8 Hz valley=12.0dB
@@ -35,8 +35,8 @@ F2_shift_lift_m1 relief peaks=1 max=0.533 kg/s
 F2_shift_lift_m2 relief peaks=1 max=0.533 kg/s
 F2_shift_lift_m3 relief peaks=1 max=0.533 kg/s
 F7_highboost_lift_m0 bypass=0.997 flow=0.348kg/s shaft=10017->7817rpm coast order=-24.1dB
-F7_highboost_lift_m1 bypass=0.997 flow=0.348kg/s shaft=10017->7817rpm coast order=-21.0dB
-F7_highboost_lift_m2 bypass=0.997 flow=0.348kg/s shaft=10017->7817rpm coast order=-4.3dB
+F7_highboost_lift_m1 bypass=0.997 flow=0.348kg/s shaft=10017->7817rpm coast order=-22.2dB
+F7_highboost_lift_m2 bypass=0.997 flow=0.348kg/s shaft=10017->7817rpm coast order=-4.4dB
 F7_highboost_lift_m3 bypass=0.997 flow=0.348kg/s shaft=10017->7817rpm coast order=-22.8dB
 F7_neutral_boost_lift_m0 bypass=0.998 flow=0.327kg/s shaft=14900->11926rpm coast order=-34.7dB
 F7_neutral_boost_lift_m1 bypass=0.998 flow=0.327kg/s shaft=14900->11926rpm coast order=-24.3dB
@@ -48,20 +48,20 @@ F7_rev_lift_m2 bypass=0.998 flow=0.299kg/s shaft=14561->11541rpm coast order=-3.
 F7_rev_lift_m3 bypass=0.998 flow=0.299kg/s shaft=14561->11541rpm coast order=-24.3dB
 F7_shift_lift_m0 bypass=0.997 flow=0.314kg/s shaft=9636->7705rpm coast order=-28.4dB
 F7_shift_lift_m1 bypass=0.997 flow=0.314kg/s shaft=9636->7705rpm coast order=-22.6dB
-F7_shift_lift_m2 bypass=0.997 flow=0.314kg/s shaft=9636->7705rpm coast order=-5.4dB
-F7_shift_lift_m3 bypass=0.997 flow=0.314kg/s shaft=9636->7705rpm coast order=-25.6dB
+F7_shift_lift_m2 bypass=0.997 flow=0.314kg/s shaft=9636->7705rpm coast order=-5.5dB
+F7_shift_lift_m3 bypass=0.997 flow=0.314kg/s shaft=9636->7705rpm coast order=-25.9dB
 cases 288 clicks 0 spurs []
 max_step 0.1375858 F2_valve_closed_m3
-dc 0.0003254 F7_highboost_lift_m0
-peak 0.7204608 F8_rev_lift_m0
-ultra_db -52.4924499 F2_highboost_lift_m2
-sfm 0.3301987 F2_highboost_lift_m2
-hiss_db -29.6236842 F5_cruise_m2
+dc 0.0003255 F7_highboost_lift_m0
+peak 0.727677 F8_rev_lift_m1
+ultra_db -52.5394557 F2_highboost_lift_m2
+sfm 0.3304649 F2_highboost_lift_m2
+hiss_db -29.0867366 F5_cruise_m2
 line12k 0.0 F1_coldstart_m0
 min_gain 0.383218 F2_valve_closed_m3
-max_gain 2.161059 F7_idle_m2
+max_gain 2.158252 F2_idle_m2
 correlation 0.1845608 F1_valve_closed_m0
 min_limiter 0.301212 F2_highboost_wot_m0
-gain100_db 2.1938014 F1_rev_lift_m3
+gain100_db 2.1937975 F1_rev_lift_m3
 failed checks 0
 

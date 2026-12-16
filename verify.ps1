@@ -6,7 +6,7 @@ try {
     $flags = '-std=c++20','-O3','-mavx2','-mfma','-DNDEBUG','-Wall','-Wextra','-Wno-unused-parameter','-Isrc'
     .\build.ps1
     if ($LASTEXITCODE) { throw "Windows build failed" }
-    $cases = 'validate_physics','invariants','operating_points','stress','auto_drive','capture_audio','throughput'
+    $cases = 'validate_physics','invariants','operating_points','stress','auto_drive','capture_audio','throughput','gearbox_test'
     foreach ($case in $cases) {
         python -m ziglang c++ @flags "tests\$case.cpp" -o "$case.exe"
         if ($LASTEXITCODE) { throw "$case build failed" }

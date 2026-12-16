@@ -1,0 +1,55 @@
+=== GATE 1: Standstill N -> 1 Shift Impact Signature (F1-F8) ===
+  F1 PORSCHE 992 GT3: N->1 peak=+8.0 dB | lo80-450=0.0366 | tub45-260=0.0000 | gap=68.0ms | step=0.0525 | nan=0
+  F2 SUPRA 2JZ-GTE : N->1 peak=+11.0 dB | lo80-450=0.0348 | tub45-260=0.0382 | gap=96.0ms | step=0.0223 | nan=0
+  F3 HAYABUSA 1340 : N->1 peak=+19.4 dB | lo80-450=0.0080 | tub45-260=0.0041 | gap=44.0ms | step=0.0351 | nan=0
+  F3 Cold(20C) vs Warm(98C) Petrov Wet-Clutch N->1: cold=0.1505 warm=0.1043 ratio=1.44x
+  F4 SWIFT K12N    : N->1 peak=+8.5 dB | lo80-450=0.0027 | tub45-260=0.0032 | gap=68.0ms | step=0.0086 | nan=0
+  F4 Firewall Bypass Check (800-4500 Hz console click): m1=0.0006 vs m0=0.0000 (ratio=30.9x)
+  F5 RE 650 TWIN   : N->1 peak=+21.0 dB | lo80-450=0.0047 | tub45-260=0.0046 | gap=28.0ms | step=0.0125 | nan=0
+  F5 Cold(20C) vs Warm(98C) Petrov Wet-Clutch N->1: cold=0.1547 warm=0.0732 ratio=2.11x
+  F6 SPLENDOR 100  : N->1 peak=+10.4 dB | lo80-450=0.0016 | tub45-260=0.0011 | gap=96.0ms | step=0.0042 | nan=0
+  F6 Cold(20C) vs Warm(98C) Petrov Wet-Clutch N->1: cold=0.0247 warm=0.0153 ratio=1.61x
+  F7 HELLCAT V8    : N->1 peak=+22.8 dB | lo80-450=0.0451 | tub45-260=0.0431 | gap=60.0ms | step=0.0262 | nan=0
+  F8 SVJ V12       : N->1 peak=+28.8 dB | lo80-450=0.0718 | tub45-260=0.0720 | gap=48.0ms | step=0.0521 | nan=0
+  Wet-Clutch Low-Band Ratio: F3/F6=5.09x, F5/F6=2.96x | Tub Ratio F8/F4=22.83x
+
+=== GATE 2: Neutral Rollover Chatter (Clutch-Out vs Clutch-In) ===
+  F2 Supra Stock DMF (m2): out=-53.03 dB in=-56.65 dB delta=+3.63 dB
+  F2 Supra Stage2 SMF(m2): out=-37.69 dB in=-56.77 dB delta=+19.08 dB | SMF-DMF=+15.34 dB
+  F1 PORSCHE 992 GT3 (m2): out=-46.90 dB in=-58.38 dB delta=+11.48 dB
+  F4 SWIFT K12N     (m2): out=-59.35 dB in=-59.37 dB delta=+0.03 dB
+  F7 HELLCAT V8     (m2): out=-43.31 dB in=-55.83 dB delta=+12.52 dB
+  F8 SVJ V12        (m2): out=-55.17 dB in=-58.50 dB delta=+3.33 dB
+
+=== GATE 3: Active Gear / Drop / Hypoid / Chain Order Tracking & Coast Boost ===
+  F1 PORSCHE 992 GT3 G2: gearSNR=4.0/38.2 dB | diff/ch=-4.4/24.2 dB | extra=38.2 dB | coastBoost=+24.6 dB
+  F2 SUPRA 2JZ-GTE  G2: gearSNR=5.7/20.1 dB | diff/ch=4.4/12.7 dB | extra=20.1 dB | coastBoost=+1.7 dB
+  F3 HAYABUSA 1340  G4: gearSNR=21.4/36.3 dB | diff/ch=17.8/29.9 dB | extra=42.4 dB | coastBoost=+9.8 dB
+  F4 SWIFT K12N     G1: gearSNR=14.8/27.1 dB | diff/ch=32.6/37.8 dB | extra=27.1 dB | coastBoost=+17.7 dB
+  F5 RE 650 TWIN    G3: gearSNR=18.8/26.0 dB | diff/ch=7.1/18.6 dB | extra=31.1 dB | coastBoost=+11.1 dB
+  F6 SPLENDOR 100   G2: gearSNR=20.6/21.7 dB | diff/ch=13.6/22.5 dB | extra=41.6 dB | coastBoost=+4.3 dB
+  F6 Enclosed Chaincase (250-450 Hz rel firing): coast=+3.4 dB vs drive=-1.4 dB (boost=+4.8 dB)
+  F7 HELLCAT V8     G2: gearSNR=9.0/37.4 dB | diff/ch=17.2/39.2 dB | extra=37.4 dB | coastBoost=+22.2 dB
+  F8 SVJ V12        G4: gearSNR=23.4/27.7 dB | diff/ch=22.8/33.1 dB | extra=43.4 dB | coastBoost=+13.3 dB
+  Direct-Drive Silence F2 G5: maxSecondaryMesh=0.000000 | hypoidDecelSNR=11.3 dB
+  Direct-Drive Silence F7 G4: maxSecondaryMesh=0.000000 | hypoidDecelSNR=23.2 dB
+
+=== GATE 4: WOT Upshift Spark-Cut Exhaust Crack (F8 SVJ & F3 Hayabusa) ===
+  F8 SVJ V12        2->3 WOT: cut=48.0ms | revLim=0 | colJump=+41.9 kPa | crack=+4.7 dB | step=0.1244 | nan=0
+  F3 HAYABUSA 1340  2->3 WOT: cut=50.0ms | revLim=0 | colJump=+34.2 kPa | crack=+1.1 dB | step=0.1331 | nan=0
+
+=== GATE 5: Torque-Reversal Driveline Lash Thud (F1-F8, m1) ===
+  F1 PORSCHE 992 GT3: impacts=2 | coastLo=0.0577 tipLo=0.1801 liftLo=0.0471 | step=0.0549 | nan=0
+  F2 SUPRA 2JZ-GTE : impacts=2 | coastLo=0.1157 tipLo=0.1596 liftLo=0.0756 | step=0.0261 | nan=0
+  F3 HAYABUSA 1340 : impacts=2 | coastLo=0.1063 tipLo=0.1164 liftLo=0.0928 | step=0.0521 | nan=0
+  F4 SWIFT K12N    : impacts=2 | coastLo=0.0632 tipLo=0.0478 liftLo=0.0369 | step=0.0022 | nan=0
+  F5 RE 650 TWIN   : impacts=2 | coastLo=0.0576 tipLo=0.0804 liftLo=0.0619 | step=0.0932 | nan=0
+  F6 SPLENDOR 100  : impacts=2 | coastLo=0.0140 tipLo=0.0251 liftLo=0.0151 | step=0.0214 | nan=0
+  F7 HELLCAT V8    : impacts=2 | coastLo=0.0577 tipLo=0.1309 liftLo=0.0511 | step=0.0272 | nan=0
+  F8 SVJ V12       : impacts=2 | coastLo=0.0546 tipLo=0.0810 liftLo=0.0362 | step=0.0075 | nan=0
+
+=== GATE 6: Pinned P-Core 0 CPU Overhead Check ===
+  V8      : DynoHold=25.78% | RoadManual-G2=26.17% | TransmissionAcoustics-Only=0.195% of 1 core
+  SVJ-V12 : DynoHold=30.86% | RoadManual-G2=30.47% | TransmissionAcoustics-Only=0.098% of 1 core
+
+gearbox_test failures=0

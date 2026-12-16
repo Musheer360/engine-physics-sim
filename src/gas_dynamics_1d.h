@@ -648,6 +648,9 @@ struct GT3GasNetwork {
     float helmholtzU[2]   = { 0.0f, 0.0f };
     float colAcU[2]       = { 0.0f, 0.0f }, colAcPcap[2] = { 0.0f, 0.0f };
     float mufAcU[2]       = { 0.0f, 0.0f }, mufAcPcap[2] = { 0.0f, 0.0f };
+    float primUnburnedFuel[2] = { 0.0f, 0.0f }; // WOT shift spark-cut unburned fuel advecting down primaries (kg)
+    float colUnburnedFuel[2]  = { 0.0f, 0.0f }; // Collector unburned fuel reservoir for 1D-CFD shift deflagration (kg)
+    float lastDetQDot[2]      = { 0.0f, 0.0f }; // Live collector deflagration heat release (W/bank; 0 outside shift crack)
     std::array<AcousticPipe<32>, 2> exhTailpipes; // N=32 cells -> resolves waves up to ~6.9 kHz with organic Euler steepening!
 
     // Chamber metal in kelvin. Double precision preserves small increments.
@@ -807,6 +810,9 @@ struct GT3GasNetwork {
             helmholtzU[b] = 0.0f;
             colAcU[b] = 0.0f; colAcPcap[b] = 0.0f;
             mufAcU[b] = 0.0f; mufAcPcap[b] = 0.0f;
+            primUnburnedFuel[b] = 0.0f;
+            colUnburnedFuel[b]  = 0.0f;
+            lastDetQDot[b]      = 0.0f;
             silencerWallK[b] = warm ? (isMotorcycle ? 395 : 460) : tAmb;
             manifoldWallK[b] = warm ? 520 : tAmb;
         }
@@ -867,7 +873,9 @@ struct GT3GasNetwork {
         float turbineNozzleArea = 0.0f,
         const EnvironmentState& env = EnvironmentState{},
         float vehicleSpeedMs = 0.0f, float warmFraction = 1.0f,
-        float wgOpen = 0.0f, float turboBankAsym = 0.0f, float engineRpm = 0.0f
+        float wgOpen = 0.0f, float turboBankAsym = 0.0f, float engineRpm = 0.0f,
+        bool shiftSparkCutActive = false, float gbDetTau = 0.0034f,
+        float gbDetEta = 0.24f, float gbMaxQDotW = 165000.0f, float gbMaxFuelKg = 6.5e-5f
     ) noexcept {
         const float pAmb = static_cast<float>(env.ambientPressurePa());
         const float tAmb = static_cast<float>(env.ambientTempK);
@@ -1291,9 +1299,31 @@ struct GT3GasNetwork {
             col.stepVelocityAVX2Fast<false, true>(dt);
             col.stepConservativeContinuityFast<false>(dt, invDt, gammaExR, invGammaExR, Rgas, mFlux0Tot, tColIn, mFluxNTot, tColOutIn, -1, pAmb);
 
+            // WOT upshift spark-cut unburned fuel advection (12 ms primary transit) & hot collector deflagration
+            float qDotDet = 0.0f;
+            if (primUnburnedFuel[b] > 1e-11f) {
+                float dmAdv = primUnburnedFuel[b] * std::min(1.0f, dt * (1.0f / 0.012f));
+                primUnburnedFuel[b] -= dmAdv;
+                colUnburnedFuel[b] = std::min(colUnburnedFuel[b] + dmAdv, gbMaxFuelKg);
+                if (primUnburnedFuel[b] < 1e-12f) primUnburnedFuel[b] = 0.0f;
+            }
+            if (colUnburnedFuel[b] > 1e-11f) {
+                // Ignites immediately on spark restoration against hot collector walls / returning flame front
+                // (cold pipes at < 500 K still purge cleanly with zero afterburn!)
+                if (!shiftSparkCutActive && (collectorT[b] > 520.0f || manifoldWallK[b] > 540.0)) {
+                    float dmBurn = colUnburnedFuel[b] * std::min(1.0f, dt / std::max(gbDetTau, 0.002f));
+                    colUnburnedFuel[b] -= dmBurn;
+                    qDotDet = std::min((dmBurn / dt) * 43.5e6f * gbDetEta, gbMaxQDotW);
+                } else {
+                    colUnburnedFuel[b] *= (1.0f - dt * 3.0f);
+                }
+                if (colUnburnedFuel[b] < 1e-12f) colUnburnedFuel[b] = 0.0f;
+            }
+
+            lastDetQDot[b] = qDotDet;
             float mdotColOut = col.area * mFlux0;
             float sumM  = colSumM[b]  - mdotColOut + ((b == 0) ? -mColX  : mColX);
-            float sumMT = colSumMT[b] - mdotColOut * t0Up + ((b == 0) ? -mColXT : mColXT);
+            float sumMT = colSumMT[b] - mdotColOut * t0Up + ((b == 0) ? -mColXT : mColXT) + (qDotDet / 1150.0f);
             stepChamber(collectorP[b], collectorRho[b], collectorT[b], cfgCollectorVol, dt,
                         sumM, sumMT, gammaEx, Rgas, -65000.0f, 380000.0f, float(manifoldWallK[b]), colWallRate, pAmb);
         }
@@ -1419,9 +1449,11 @@ struct GT3GasNetwork {
             }
 
             if (mergeAtMuffler) {
+                // 4-2-1-2 central collector/catalyst chamber (F3 Hayabusa): hot mid-collector secondary afterburn on QS restore
+                float midDetMT = 0.28f * (lastDetQDot[0] + lastDetQDot[1]) / 1150.0f;
                 stepChamber(mufflerP[0], mufflerRho[0], mufflerT[0], vEff, dt,
                             mufInM[0] - sharedTpOutM - sharedHelmM,
-                            mufInMT[0] - sharedTpOutMT - sharedHelmMT,
+                            mufInMT[0] - sharedTpOutMT - sharedHelmMT + midDetMT,
                             gammaEx, Rgas, -60000.0f, 300000.0f, float(silencerWallK[0]), mufWallRate, pAmb);
                 mufflerP[1] = mufflerP[0];
                 mufflerT[1] = mufflerT[0];
