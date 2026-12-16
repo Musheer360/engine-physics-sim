@@ -175,6 +175,107 @@ struct GearboxSpec {
     float chainShiftPanL       = 0.50f;   // 0.50=center (cars); 0.56=LHS chain & foot shifter (bikes!)
 };
 
+enum class StarterType : uint8_t {
+    SolenoidBendixPMGR = 0, // Cars: coaxial shift-fork solenoid + planetary GR + ORC (F1 GT3, F4 Swift, F8 SVJ)
+    SolenoidBendixOSGR = 1, // Cars: offset straight-cut spur GR + axial/fork solenoid + ORC (F2 Supra, F7 Hellcat)
+    SpragIdlerPMDC     = 2, // Bikes: permanently-meshed oil-wetted double-idler + one-way sprag (F3 Hayabusa, F5 RE 650)
+    SpragChainPMDC     = 3  // Bikes: internal 9/22T spur + wet 25H-62L starter chain + 3-roller sprag (F6 Splendor)
+};
+
+// 1:1 Data-Driven Starter Motor Kinematics, Electromechanics, Clack/Lash Modals & Spin-Down Spec
+struct StarterSpec {
+    StarterType type = StarterType::SolenoidBendixPMGR;
+
+    // 1. Exact OEM Gear-Train Geometry & Crank-Referenced Acoustic Orders
+    int    ringTeeth             = 132;      // Flywheel ring gear OR crank sprag/chain sprocket teeth
+    int    pinionTeeth           = 13;       // Bendix pinion OR final idler/drive sprocket teeth
+    float  internalRatio         = 4.00f;    // Planetary / OSGR / internal bike gear reduction ratio
+    float  totalRatio            = 40.6154f; // Exact overall armature-to-crankspeed ratio R_tot
+    float  ringMeshOrder         = 132.0f;   // Ring gear / starter chain tooth-passing order (x crank)
+    float  stage1MeshOrder       = 365.54f;  // Internal planetary / OSGR spur / Stage-1 bike pinion order (x crank)
+    float  commOrder             = 852.92f;  // Armature commutator bar or slot passing fundamental order (x crank)
+    float  auxOrder              = 243.69f;  // Secondary OEM order: stator poles / Stage-2 idler / 0.5H sub
+
+    // 2. Electromechanical Linear DC Back-EMF, Battery Loop & Reflected Inertia (SI)
+    double stallTorqueNm         = 255.0;    // Crank-reflected bench stall torque @ nominal 12.0 V terminal voltage
+    double noLoadCrankRpm        = 262.0;    // Crank-reflected unloaded free speed @ 12.0 V
+    double nomCrankRpm           = 240.0;    // Reference nominal cold cranking RPM (normalizes velocity curves)
+    double battVocV              = 13.1;     // Nominal open-circuit battery voltage @ SOC=1.0
+    double battLoopOhm           = 0.0080;   // Battery ESR + positive/ground cable loop resistance (ohm)
+    double stallCurrentA         = 340.0;    // Bench locked-rotor armature current @ 12.0 V (R_arm = 12.0 / stallCurrentA)
+    double weakBattEsrMult       = 1.80;     // ESR growth multiplier at SOC=0: R_loop *= (1 + mult * (1 - soc))
+    bool   hasSupercap           = false;    // True on F8 SVJ (supercapacitor stiff OCV curve)
+    double reflectedInertiaKgM2  = 0.032;    // eta_g * J_arm * R_tot^2 coupled ONLY while one-way clutch drives!
+    double compTorqueRefNm       = 140.0;    // Reference single-stroke compression resisting torque (Nm) for load AM
+    float  solenoidThrowSec      = 0.012f;   // Pre-rotation throw/relay delay before crank torque engages (s)
+
+    // 3. Armature Spin-Down, Overrunning-Clutch Surge & Retraction Chirp
+    float  overrunSurgeFrac      = 0.10f;    // Brief unloaded pitch surge (+3..+22%) when flywheel overtakes ORC
+    float  pinionRetractTauSec   = 0.028f;   // Ring-gear flank unload / retraction decay (s)
+    float  spinDownSpeedTauSec   = 0.075f;   // Exponential armature speed coast-down tau (s)
+    float  spinDownAmpTauSec     = 0.050f;   // Exponential freewheel acoustic amplitude decay tau (s)
+    float  brushDragRadS2        = 2400.0f;  // Coulomb brush/grease stop deceleration on armature shaft (rad/s^2)
+    float  unloadedMeshFrac      = 0.22f;    // Immediate gear-mesh amplitude ratio on ORC/sprag freewheel unload
+    float  retractChirpGain      = 0.22f;    // Overrunning-clutch retraction zip/chirp gain (0.0 on sprag bikes!)
+    float  retractChirpStartHz   = 3650.0f;  // Retraction chirp start freq (Hz)
+    float  retractChirpPeakHz    = 3950.0f;  // Retraction chirp peak freq (Hz)
+    float  retractChirpDurSec    = 0.025f;   // Retraction chirp envelope duration (s)
+    float  retractSnapGain       = 0.0f;     // Optional return-spring mechanical stop tick (F2/F7 cars)
+
+    // 4. S1: Two-Stage Engagement Clack (Cars) vs. Light Relay/Sprag Lash Tick (Bikes) — 4-Mode Bank
+    float  clackGain             = 0.040f;   // Master S1 airborne engagement transient scale (linear dir48)
+    float  clackStage2DelayMs    = 10.5f;    // Stage-1 -> Stage-2 delay (ms): plunger->tooth seat (cars) / relay->lash (bikes)
+    float  clackStage2Boost      = 1.30f;    // Stage-2 relative impulse multiplier
+    float  clackPulseLoMs        = 1.80f;    // Raised-cosine pulse width for Modes 0-1 (ms)
+    float  clackPulseHiMs        = 0.95f;    // Crisp metallic pulse width for Modes 2-3 (ms)
+    std::array<float, 4> clackFreqHz = { 415.0f,  960.0f, 1510.0f, 2180.0f };
+    std::array<float, 4> clackQ      = {   4.0f,    6.5f,    8.0f,    9.5f }; // Q <= 10.5 -> fast 8-26 ms decay, 0 spurs
+    std::array<float, 4> clackS1W    = {  0.30f,   0.72f,   0.60f,   0.45f }; // Stage-1 mode weights
+    std::array<float, 4> clackS2W    = {  0.45f,   1.00f,   0.75f,   0.52f }; // Stage-2 mode weights
+    float  clackChassisHz        = 115.0f;   // Structure-borne bellhousing/floorpan clack mode (POST-firewall m1; 0 gain on bikes!)
+    float  clackChassisQ         = 2.2f;
+    float  clackChassisGain      = 0.014f;   // 0.0f on ALL 3 sprag bikes (F3/F5/F6)!
+
+    // 5. S2: Continuous Multi-Order Synthesis, Housing Formants & Parseval-Normalized Brush Noise
+    float  masterCrankGain       = 0.0085f;  // Calibrated 1.0x (m2) dir48 bus level matching real Starter-to-Flare dB!
+    float  ringMeshW             = 0.48f;    // Ring-gear / starter-chain 1x weight
+    float  ringH2Frac            = 0.62f;    // 2x ring harmonic fraction
+    float  ringH3Frac            = 0.00f;    // 3x ring harmonic fraction
+    float  stage1MeshW           = 0.68f;    // Planetary / OSGR / Stage-1 bike spur 1x weight
+    float  stage1H2Frac          = 0.58f;    // 2x stage-1 harmonic fraction
+    float  stage1H3Frac          = 0.00f;    // 3x stage-1 harmonic fraction
+    float  stage1H4Frac          = 0.00f;    // 4x stage-1 harmonic fraction (F3 Hayabusa)
+    std::array<float, 4> commW   = { 0.64f, 0.00f, 0.00f, 0.00f }; // Direct 1x..4x comm/slot weights
+    float  auxW                  = 0.22f;    // Auxiliary order (stator poles / idler #2 / 0.5H subharmonic)
+    float  auxH2Frac             = 0.00f;
+    float  brushNoiseW           = 0.42f;    // Parseval-normalized broadband carbon-brush friction noise weight
+    float  brushCenterHz         = 2850.0f;  // Cytomic TxSvf48k bandpass center (Hz)
+    float  brushQ                = 0.65f;    // Broadband brush Q [0.65..0.90]
+    float  pitchJitterFrac       = 0.010f;   // Smooth +-0.4..1.0% tooth/brush micro-jitter
+    float  loadAmDepth           = 0.38f;    // Compression-load AM modulation depth on gear meshes
+    float  velPowerExp           = 0.55f;    // Velocity scaling exponent on comm/brush (1.65 on F6 -> anti-phase TDC dip!)
+    float  housingHpHz           = 190.0f;   // 2nd-order Butterworth HP2 (zero DC, keeps sub-180 Hz clean for cylinder puffs)
+    float  housingLpHz           = 5800.0f;  // 4th-order Butterworth LP4 (-24 dB/oct -> guarantees sfm < 0.35 & ultra < -42 dB!)
+
+    // Housing / Gearcase Acoustic Radiation Formants (parallel BP2 bank, Q <= 3.8 -> zero narrowband spurs!)
+    float  caseDryFrac           = 0.72f;    // Dry uncolored blend
+    std::array<float, 4> caseFormantHz = { 980.0f, 1500.0f, 2950.0f, 3500.0f };
+    std::array<float, 4> caseFormantQ  = {   2.4f,    2.6f,    2.4f,    2.2f };
+    std::array<float, 4> caseFormantW  = {  0.18f,   0.28f,   0.22f,   0.28f };
+
+    // Structure-Borne Chassis Groan & CFRP Bulkhead Feed (POST-cabinDirLp in m1!)
+    float  structGroanHz         = 110.0f;   // Low-freq mount/chassis compression torque shake (Hz)
+    float  structGroanQ          = 1.7f;
+    float  structGroanGain       = 0.003f;   // Linear dir48 structural groan scale
+    float  bulkheadFeedFrac      = 0.18f;    // Fraction of airborne whir conducted through rear/CFRP bulkhead (F8: 0.72!)
+    float  bulkheadLpHz          = 1800.0f;  // Bulkhead structural transfer LP2 (F8 CFRP: 3,200 Hz; F2: 1,100 Hz)
+
+    // 6. Dual-Bus Stereo Mic Routing Matrix [m0=RearExhaust, m1=DriverCockpit, m2=EngineBayITB, m3=DynoCell]
+    std::array<float, 4> wStarterAir    = { 0.44f, 0.78f, 1.00f, 0.56f }; // PRE-cabinDirLp on cars; open-air on bikes
+    std::array<float, 4> wStarterStruct = { 0.06f, 0.38f, 0.15f, 0.10f }; // POST-cabinDirLp in m1 (clack thump + F8 CFRP whir!)
+    float  starterPanL                  = 0.50f; // 0.50=center (F1/F7/F8); 0.52-0.60=LHS starter/chain cover (F2/F3/F4/F5/F6)
+};
+
 // ============================================================================
 // Complete 1:1 Researched Real-World Engine Configuration (Strict SI Units)
 // ============================================================================
@@ -335,6 +436,7 @@ struct EngineConfig {
     double tireMu = 1.15;                 // peak longitudinal tire grip mu
     double drivenAxleFrac = 0.60;         // driven-axle vertical load fraction under launch weight transfer
     GearboxSpec gearbox{};                // 1:1 computed transmission kinematics & acoustics specification
+    StarterSpec starter{};                // 1:1 computed starter motor electromechanics & acoustics specification
 
     // Stock comparison points. Only published anchors are OEM data.
     double dynoGraphMaxY = 560.0;
@@ -519,8 +621,8 @@ inline EngineConfig makePorscheGT3_992() {
     e.coldStartFlareRatio = 1.72; // Crisp ~1,460 RPM cold-start cat-warm flare!
     e.bankGravityCos = 0.0;       // 180-deg flat boxer: pistons horizontal (zero vertical gravity bias)
     e.tachMaxRpm = 10000.0;
-    e.starterRpm = 265.0;
-    e.starterTorque = 260.0; // Authentic Bosch planetary starter flywheel cranking torque
+    e.starterRpm = 240.0;
+    e.starterTorque = 255.0; // Authentic Denso 1.7 kW planetary starter flywheel cranking torque
     e.baseSparkLow = 11.0;
     e.baseSparkHigh = 22.5;  // Optimal +6.5 deg ATDC MFB50 at 8,400 RPM!
     e.baseBurnDurDeg = 38.0;
@@ -584,6 +686,43 @@ inline EngineConfig makePorscheGT3_992() {
         g.wTunnelBypass = { 0.00f, 0.45f, 0.00f, 0.00f };
         g.wDiffOrChain  = { 0.30f, 0.85f, 0.55f, 0.52f };
         g.wLash         = { 0.18f, 1.00f, 0.40f, 0.30f };
+    }
+
+    // F1 Porsche 992 GT3 — Denso 428000-8700 (0PB 911 021) 1.7 kW Planetary PMGR + LiFePO4 13.1V
+    {
+        auto& s = e.starter;
+        s.type = StarterType::SolenoidBendixPMGR;
+        s.ringTeeth = 132; s.pinionTeeth = 13; s.internalRatio = 4.0000f; s.totalRatio = 40.6154f;
+        s.ringMeshOrder = 132.00f; s.stage1MeshOrder = 365.54f; s.commOrder = 852.92f; s.auxOrder = 243.69f;
+        s.stallTorqueNm = 390.0; s.noLoadCrankRpm = 272.0; s.nomCrankRpm = 240.0;
+        s.battVocV = 13.1; s.battLoopOhm = 0.0080; s.stallCurrentA = 340.0; s.weakBattEsrMult = 1.00; s.hasSupercap = false;
+        s.reflectedInertiaKgM2 = 0.032; s.compTorqueRefNm = 140.0; s.solenoidThrowSec = 0.012f;
+        s.overrunSurgeFrac = 0.10f; s.pinionRetractTauSec = 0.028f; s.spinDownSpeedTauSec = 0.075f; s.spinDownAmpTauSec = 0.050f;
+        s.brushDragRadS2 = 2400.0f; s.unloadedMeshFrac = 0.22f;
+        s.retractChirpGain = 0.22f; s.retractChirpStartHz = 3650.0f; s.retractChirpPeakHz = 3950.0f; s.retractChirpDurSec = 0.025f; s.retractSnapGain = 0.00f;
+        s.clackGain = 0.090f; s.clackStage2DelayMs = 10.5f; s.clackStage2Boost = 1.30f; s.clackPulseLoMs = 1.80f; s.clackPulseHiMs = 0.95f;
+        s.clackFreqHz = { 415.0f, 960.0f, 1510.0f, 2180.0f };
+        s.clackQ      = { 4.0f, 6.5f, 8.0f, 9.5f };
+        s.clackS1W    = { 0.30f, 0.72f, 0.60f, 0.45f };
+        s.clackS2W    = { 0.45f, 1.00f, 0.75f, 0.52f };
+        s.clackChassisHz = 115.0f; s.clackChassisQ = 2.2f; s.clackChassisGain = 0.014f;
+        s.masterCrankGain = 0.0115f;
+        s.ringMeshW = 0.48f; s.ringH2Frac = 0.62f; s.ringH3Frac = 0.00f;
+        s.stage1MeshW = 1.05f; s.stage1H2Frac = 0.58f; s.stage1H3Frac = 0.00f; s.stage1H4Frac = 0.00f;
+        s.commW = { 0.64f, 0.00f, 0.00f, 0.00f };
+        s.auxW = 0.22f; s.auxH2Frac = 0.00f;
+        s.brushNoiseW = 0.42f; s.brushCenterHz = 2850.0f; s.brushQ = 0.65f;
+        s.pitchJitterFrac = 0.0050f; s.loadAmDepth = 0.38f; s.velPowerExp = 0.55f;
+        s.housingHpHz = 190.0f; s.housingLpHz = 5800.0f;
+        s.caseDryFrac = 0.72f;
+        s.caseFormantHz = { 980.0f, 1500.0f, 2950.0f, 3500.0f };
+        s.caseFormantQ  = { 2.4f, 2.6f, 2.4f, 2.2f };
+        s.caseFormantW  = { 0.18f, 0.28f, 0.22f, 0.28f };
+        s.structGroanHz = 110.0f; s.structGroanQ = 1.7f; s.structGroanGain = 0.003f;
+        s.bulkheadFeedFrac = 0.18f; s.bulkheadLpHz = 1800.0f;
+        s.wStarterAir    = { 0.44f, 0.78f, 1.00f, 0.56f };
+        s.wStarterStruct = { 0.06f, 0.38f, 0.15f, 0.10f };
+        s.starterPanL = 0.50f;
     }
 
     e.dynoGraphMaxY = 560.0;
@@ -695,8 +834,8 @@ inline EngineConfig makeToyotaSupra_2JZGTE() {
     e.revLimitResumeRpmHigh = 7165.0;
     e.revLimitCutHoldSec = 0.056; // Iconic ~10 Hz 2JZ-GTE bounce
     e.tachMaxRpm = 8000.0;
-    e.starterRpm = 250.0;
-    e.starterTorque = 180.0; // Authentic Denso 2.0 kW gear-reduction starter flywheel torque
+    e.starterRpm = 193.0;
+    e.starterTorque = 240.0; // Authentic Nippondenso 1.4 kW OSGR starter flywheel torque
     e.baseSparkLow = 10.0;
     e.baseSparkHigh = 21.0;    // lower boost-safe spark advance under 8.5:1 forced induction!
     e.baseBurnDurDeg = 42.0;
@@ -764,6 +903,43 @@ inline EngineConfig makeToyotaSupra_2JZGTE() {
         g.wTunnelBypass = { 0.00f, 0.25f, 0.00f, 0.00f };
         g.wDiffOrChain  = { 0.78f, 0.55f, 0.12f, 0.50f };
         g.wLash         = { 0.62f, 0.95f, 0.32f, 0.55f };
+    }
+
+    // F2 Toyota Supra MK4 2JZ-GTE — Nippondenso 228000-1960 (28100-46140) 1.4 kW OSGR Spur Reduction
+    {
+        auto& s = e.starter;
+        s.type = StarterType::SolenoidBendixOSGR;
+        s.ringTeeth = 115; s.pinionTeeth = 9; s.internalRatio = 3.8889f; s.totalRatio = 49.6914f;
+        s.ringMeshOrder = 115.00f; s.stage1MeshOrder = 447.22f; s.commOrder = 1043.52f; s.auxOrder = 198.77f;
+        s.stallTorqueNm = 310.0; s.noLoadCrankRpm = 222.0; s.nomCrankRpm = 193.0;
+        s.battVocV = 12.6; s.battLoopOhm = 0.0120; s.stallCurrentA = 350.0; s.weakBattEsrMult = 1.00; s.hasSupercap = false;
+        s.reflectedInertiaKgM2 = 0.045; s.compTorqueRefNm = 110.0; s.solenoidThrowSec = 0.017f;
+        s.overrunSurgeFrac = 0.22f; s.pinionRetractTauSec = 0.048f; s.spinDownSpeedTauSec = 0.135f; s.spinDownAmpTauSec = 0.115f;
+        s.brushDragRadS2 = 2200.0f; s.unloadedMeshFrac = 0.26f;
+        s.retractChirpGain = 0.24f; s.retractChirpStartHz = 2900.0f; s.retractChirpPeakHz = 3350.0f; s.retractChirpDurSec = 0.035f; s.retractSnapGain = 0.16f;
+        s.clackGain = 0.072f; s.clackStage2DelayMs = 17.0f; s.clackStage2Boost = 1.25f; s.clackPulseLoMs = 2.60f; s.clackPulseHiMs = 0.85f;
+        s.clackFreqHz = { 465.0f, 1380.0f, 2150.0f, 3450.0f };
+        s.clackQ      = { 4.2f, 5.5f, 6.8f, 7.8f };
+        s.clackS1W    = { 0.28f, 0.45f, 0.65f, 0.78f };
+        s.clackS2W    = { 0.65f, 0.52f, 0.55f, 0.32f };
+        s.clackChassisHz = 110.0f; s.clackChassisQ = 2.2f; s.clackChassisGain = 0.016f;
+        s.masterCrankGain = 0.0110f;
+        s.ringMeshW = 0.42f; s.ringH2Frac = 0.32f; s.ringH3Frac = 0.00f;
+        s.stage1MeshW = 1.00f; s.stage1H2Frac = 0.48f; s.stage1H3Frac = 0.16f; s.stage1H4Frac = 0.00f;
+        s.commW = { 0.26f, 0.00f, 0.00f, 0.00f };
+        s.auxW = 0.12f; s.auxH2Frac = 0.00f;
+        s.brushNoiseW = 0.26f; s.brushCenterHz = 3200.0f; s.brushQ = 0.72f;
+        s.pitchJitterFrac = 0.0055f; s.loadAmDepth = 0.68f; s.velPowerExp = 0.45f;
+        s.housingHpHz = 180.0f; s.housingLpHz = 5800.0f;
+        s.caseDryFrac = 0.35f;
+        s.caseFormantHz = { 980.0f, 1480.0f, 2020.0f, 3050.0f };
+        s.caseFormantQ  = { 3.2f, 3.8f, 3.6f, 3.0f };
+        s.caseFormantW  = { 0.45f, 0.85f, 0.75f, 0.48f };
+        s.structGroanHz = 105.0f; s.structGroanQ = 1.7f; s.structGroanGain = 0.004f;
+        s.bulkheadFeedFrac = 0.12f; s.bulkheadLpHz = 1100.0f;
+        s.wStarterAir    = { 0.24f, 0.72f, 1.00f, 0.42f };
+        s.wStarterStruct = { 0.04f, 0.28f, 0.12f, 0.08f };
+        s.starterPanL = 0.52f;
     }
 
     // Official USDM Stock 2JZ-GTE Curve (325 PS / 320 hp @ 5,600 RPM, 440 Nm @ 4,000 RPM)
@@ -873,8 +1049,8 @@ inline EngineConfig makeSuzukiHayabusa_Gen3() {
     e.revLimitCutHoldSec = 0.036; // Crisp authentic S.I.R.S. hyperbike limiter
     e.coldStartFlareRatio = 1.38;
     e.tachMaxRpm = 12000.0;
-    e.starterRpm = 330.0;
-    e.starterTorque = 105.0; // Smooth rhythmic cranking without ON/OFF starter chop!
+    e.starterRpm = 325.0;
+    e.starterTorque = 68.0; // Authentic Denso 0.6 kW sprag double-idler starter torque
     e.baseSparkLow = 10.0;
     e.baseSparkHigh = 29.0;
     e.baseBurnDurDeg = 36.0; // super-compact 81mm pent-roof fast burn for 11,000 RPM!
@@ -948,6 +1124,43 @@ inline EngineConfig makeSuzukiHayabusa_Gen3() {
         g.wDiffOrChain  = { 0.55f, 0.62f, 0.42f, 0.72f };
         g.wLash         = { 0.45f, 0.85f, 0.60f, 0.50f };
         g.primaryPanR = 0.55f; g.chainShiftPanL = 0.57f;
+    }
+
+    // F3 Suzuki Hayabusa Gen 3 — Denso 428000-5491 (31100-15H21) 0.6 kW Oil-Wetted Double-Idler Sprag PMDC
+    {
+        auto& s = e.starter;
+        s.type = StarterType::SpragIdlerPMDC;
+        s.ringTeeth = 44; s.pinionTeeth = 14; s.internalRatio = 9.4444f; s.totalRatio = 29.6825f;
+        s.ringMeshOrder = 44.00f; s.stage1MeshOrder = 267.14f; s.commOrder = 534.29f; s.auxOrder = 53.43f;
+        s.stallTorqueNm = 220.0; s.noLoadCrankRpm = 350.0; s.nomCrankRpm = 325.0;
+        s.battVocV = 12.6; s.battLoopOhm = 0.0200; s.stallCurrentA = 140.0; s.weakBattEsrMult = 0.85; s.hasSupercap = false;
+        s.reflectedInertiaKgM2 = 0.0165; s.compTorqueRefNm = 65.0; s.solenoidThrowSec = 0.008f;
+        s.overrunSurgeFrac = 0.04f; s.pinionRetractTauSec = 0.012f; s.spinDownSpeedTauSec = 0.055f; s.spinDownAmpTauSec = 0.048f;
+        s.brushDragRadS2 = 2800.0f; s.unloadedMeshFrac = 0.24f;
+        s.retractChirpGain = 0.00f; s.retractChirpStartHz = 0.0f; s.retractChirpPeakHz = 0.0f; s.retractChirpDurSec = 0.00f; s.retractSnapGain = 0.00f;
+        s.clackGain = 0.036f; s.clackStage2DelayMs = 8.0f; s.clackStage2Boost = 1.45f; s.clackPulseLoMs = 0.90f; s.clackPulseHiMs = 0.65f;
+        s.clackFreqHz = { 1380.0f, 2050.0f, 2850.0f, 3880.0f };
+        s.clackQ      = { 4.8f, 5.5f, 6.0f, 6.5f };
+        s.clackS1W    = { 0.18f, 0.35f, 0.65f, 1.00f };
+        s.clackS2W    = { 0.35f, 0.65f, 0.85f, 0.42f };
+        s.clackChassisHz = 0.0f; s.clackChassisQ = 2.0f; s.clackChassisGain = 0.000f;
+        s.masterCrankGain = 0.0185f;
+        s.ringMeshW = 0.32f; s.ringH2Frac = 0.55f; s.ringH3Frac = 0.40f;
+        s.stage1MeshW = 0.88f; s.stage1H2Frac = 0.85f; s.stage1H3Frac = 0.34f; s.stage1H4Frac = 0.16f;
+        s.commW = { 0.52f, 0.00f, 0.00f, 0.00f };
+        s.auxW = 0.28f; s.auxH2Frac = 0.45f;
+        s.brushNoiseW = 0.34f; s.brushCenterHz = 3400.0f; s.brushQ = 0.78f;
+        s.pitchJitterFrac = 0.0060f; s.loadAmDepth = 0.70f; s.velPowerExp = 0.45f;
+        s.housingHpHz = 260.0f; s.housingLpHz = 6600.0f;
+        s.caseDryFrac = 0.75f;
+        s.caseFormantHz = { 920.0f, 1650.0f, 2600.0f, 3600.0f };
+        s.caseFormantQ  = { 2.2f, 2.4f, 2.4f, 2.2f };
+        s.caseFormantW  = { 0.22f, 0.30f, 0.18f, 0.12f };
+        s.structGroanHz = 105.0f; s.structGroanQ = 1.6f; s.structGroanGain = 0.002f;
+        s.bulkheadFeedFrac = 0.00f; s.bulkheadLpHz = 1200.0f;
+        s.wStarterAir    = { 0.24f, 0.85f, 1.15f, 0.42f };
+        s.wStarterStruct = { 0.00f, 0.05f, 0.05f, 0.00f };
+        s.starterPanL = 0.56f;
     }
 
     // Official Suzuki Hayabusa Gen 3 Dyno Reference (190 PS @ 9,700 RPM, 150 Nm @ 7,000 RPM)
@@ -1063,8 +1276,8 @@ inline EngineConfig makeMarutiSwift_K12N() {
     e.softRevLimiter = true;     // BS6 staggered-cylinder soft fuel-cut (hard ceiling +45 RPM)
     e.coldStartFlareRatio = 1.44;// Refined ~1,250-1,380 RPM cold flare (fixes 1,945 RPM overshoot!)
     e.tachMaxRpm = 8000.0;
-    e.starterRpm = 250.0;
-    e.starterTorque = 65.0; // Authentic compact 1.2L starter flywheel torque
+    e.starterRpm = 252.0;
+    e.starterTorque = 96.0; // Authentic Lucas-TVS 0.95 kW planetary starter flywheel torque
     e.baseSparkLow = 8.0;
     e.baseSparkHigh = 23.0;
     e.baseBurnDurDeg = 44.0; // high-CR 12.0:1 knock-safe RON91 Indian pump-fuel burn rate!
@@ -1124,6 +1337,43 @@ inline EngineConfig makeMarutiSwift_K12N() {
         g.wTunnelBypass = { 0.00f, 0.00f, 0.00f, 0.00f };
         g.wDiffOrChain  = { 0.06f, 0.55f, 0.90f, 0.30f };
         g.wLash         = { 0.08f, 0.85f, 0.65f, 0.35f };
+    }
+
+    // F4 Maruti Suzuki Swift K12N — Lucas-TVS 26024642 (31100M81R00) 0.95 kW Planetary PMGR
+    {
+        auto& s = e.starter;
+        s.type = StarterType::SolenoidBendixPMGR;
+        s.ringTeeth = 118; s.pinionTeeth = 8; s.internalRatio = 4.3636f; s.totalRatio = 64.3636f;
+        s.ringMeshOrder = 118.00f; s.stage1MeshOrder = 545.75f; s.commOrder = 965.45f; s.auxOrder = 386.18f;
+        s.stallTorqueNm = 185.0; s.noLoadCrankRpm = 264.0; s.nomCrankRpm = 252.0;
+        s.battVocV = 12.6; s.battLoopOhm = 0.0160; s.stallCurrentA = 180.0; s.weakBattEsrMult = 1.00; s.hasSupercap = false;
+        s.reflectedInertiaKgM2 = 0.083; s.compTorqueRefNm = 48.0; s.solenoidThrowSec = 0.015f;
+        s.overrunSurgeFrac = 0.08f; s.pinionRetractTauSec = 0.026f; s.spinDownSpeedTauSec = 0.082f; s.spinDownAmpTauSec = 0.072f;
+        s.brushDragRadS2 = 2200.0f; s.unloadedMeshFrac = 0.24f;
+        s.retractChirpGain = 0.18f; s.retractChirpStartHz = 2900.0f; s.retractChirpPeakHz = 3200.0f; s.retractChirpDurSec = 0.024f; s.retractSnapGain = 0.00f;
+        s.clackGain = 0.074f; s.clackStage2DelayMs = 12.0f; s.clackStage2Boost = 1.32f; s.clackPulseLoMs = 1.85f; s.clackPulseHiMs = 0.85f;
+        s.clackFreqHz = { 490.0f, 1180.0f, 2240.0f, 3360.0f };
+        s.clackQ      = { 3.4f, 4.8f, 5.5f, 6.2f };
+        s.clackS1W    = { 0.45f, 0.60f, 0.65f, 0.35f };
+        s.clackS2W    = { 0.62f, 0.78f, 0.58f, 0.72f };
+        s.clackChassisHz = 115.0f; s.clackChassisQ = 2.2f; s.clackChassisGain = 0.014f;
+        s.masterCrankGain = 0.0150f;
+        s.ringMeshW = 0.64f; s.ringH2Frac = 0.42f; s.ringH3Frac = 0.00f;
+        s.stage1MeshW = 0.54f; s.stage1H2Frac = 0.22f; s.stage1H3Frac = 0.00f; s.stage1H4Frac = 0.00f;
+        s.commW = { 0.26f, 0.00f, 0.00f, 0.00f };
+        s.auxW = 0.40f; s.auxH2Frac = 0.00f;
+        s.brushNoiseW = 0.42f; s.brushCenterHz = 3300.0f; s.brushQ = 0.80f;
+        s.pitchJitterFrac = 0.0080f; s.loadAmDepth = 0.48f; s.velPowerExp = 0.50f;
+        s.housingHpHz = 190.0f; s.housingLpHz = 5800.0f;
+        s.caseDryFrac = 0.80f;
+        s.caseFormantHz = { 520.0f, 1550.0f, 2350.0f, 4000.0f };
+        s.caseFormantQ  = { 2.2f, 2.4f, 2.6f, 2.2f };
+        s.caseFormantW  = { 0.18f, 0.16f, 0.24f, 0.14f };
+        s.structGroanHz = 115.0f; s.structGroanQ = 1.6f; s.structGroanGain = 0.002f;
+        s.bulkheadFeedFrac = 0.00f; s.bulkheadLpHz = 1000.0f;
+        s.wStarterAir    = { 0.11f, 0.34f, 1.00f, 0.36f };
+        s.wStarterStruct = { 0.00f, 0.10f, 0.05f, 0.00f };
+        s.starterPanL = 0.52f;
     }
 
     // Official Maruti Suzuki K12N DualJet Factory Curve (89.7 PS @ 6,000 RPM, 113.0 Nm @ 4,400 RPM)
@@ -1239,8 +1489,8 @@ inline EngineConfig makeRoyalEnfield_650() {
     e.coldStartFlareRatio = 1.38; // Authentic ~1,650 RPM EFI cold flare!
     e.airCooledWallTempK = 545.0; // Finned air/oil-cooled cylinder barrel temperature
     e.tachMaxRpm = 9000.0;
-    e.starterRpm = 300.0;
-    e.starterTorque = 90.0; // Authentic 650 twin starter locked-rotor torque w/ 1:16 sprag reduction!
+    e.starterRpm = 305.0;
+    e.starterTorque = 94.0; // Authentic Lucas-TVS SM68 0.8 kW sprag starter torque
     e.baseSparkLow = 10.5;  // Realistic warm idle advance (fixes 987 K idle EGT!)
     e.baseSparkHigh = 27.5;
     e.baseBurnDurDeg = 46.0; // classic 9.5:1 air/oil-cooled mild burn
@@ -1309,6 +1559,43 @@ inline EngineConfig makeRoyalEnfield_650() {
         g.wDiffOrChain  = { 0.68f, 0.72f, 0.55f, 0.88f };
         g.wLash         = { 0.42f, 0.85f, 0.55f, 0.52f };
         g.primaryPanR = 0.55f; g.chainShiftPanL = 0.56f;
+    }
+
+    // F5 Royal Enfield Interceptor 650 — Lucas-TVS SM68 (575185) 0.8 kW Oil-Wetted Double-Idler Sprag PMDC
+    {
+        auto& s = e.starter;
+        s.type = StarterType::SpragIdlerPMDC;
+        s.ringTeeth = 73; s.pinionTeeth = 14; s.internalRatio = 5.7778f; s.totalRatio = 30.1270f;
+        s.ringMeshOrder = 73.00f; s.stage1MeshOrder = 271.14f; s.commOrder = 542.29f; s.auxOrder = 135.57f;
+        s.stallTorqueNm = 135.0; s.noLoadCrankRpm = 316.0; s.nomCrankRpm = 305.0;
+        s.battVocV = 12.6; s.battLoopOhm = 0.0160; s.stallCurrentA = 185.0; s.weakBattEsrMult = 1.15; s.hasSupercap = false;
+        s.reflectedInertiaKgM2 = 0.055; s.compTorqueRefNm = 52.0; s.solenoidThrowSec = 0.005f;
+        s.overrunSurgeFrac = 0.04f; s.pinionRetractTauSec = 0.014f; s.spinDownSpeedTauSec = 0.150f; s.spinDownAmpTauSec = 0.145f;
+        s.brushDragRadS2 = 1450.0f; s.unloadedMeshFrac = 0.14f;
+        s.retractChirpGain = 0.00f; s.retractChirpStartHz = 0.0f; s.retractChirpPeakHz = 0.0f; s.retractChirpDurSec = 0.00f; s.retractSnapGain = 0.00f;
+        s.clackGain = 0.048f; s.clackStage2DelayMs = 5.0f; s.clackStage2Boost = 1.55f; s.clackPulseLoMs = 0.95f; s.clackPulseHiMs = 0.65f;
+        s.clackFreqHz = { 1420.0f, 2020.0f, 2750.0f, 3550.0f };
+        s.clackQ      = { 5.5f, 6.0f, 6.5f, 7.0f };
+        s.clackS1W    = { 0.16f, 0.32f, 0.75f, 0.65f };
+        s.clackS2W    = { 0.58f, 0.52f, 0.45f, 0.35f };
+        s.clackChassisHz = 0.0f; s.clackChassisQ = 2.0f; s.clackChassisGain = 0.000f;
+        s.masterCrankGain = 0.0145f;
+        s.ringMeshW = 0.30f; s.ringH2Frac = 0.24f; s.ringH3Frac = 0.00f;
+        s.stage1MeshW = 1.00f; s.stage1H2Frac = 0.30f; s.stage1H3Frac = 0.09f; s.stage1H4Frac = 0.00f;
+        s.commW = { 0.26f, 0.00f, 0.00f, 0.00f };
+        s.auxW = 0.22f; s.auxH2Frac = 0.00f;
+        s.brushNoiseW = 0.36f; s.brushCenterHz = 3100.0f; s.brushQ = 0.78f;
+        s.pitchJitterFrac = 0.0055f; s.loadAmDepth = 0.84f; s.velPowerExp = 0.40f;
+        s.housingHpHz = 260.0f; s.housingLpHz = 6400.0f;
+        s.caseDryFrac = 0.55f;
+        s.caseFormantHz = { 1320.0f, 2650.0f, 3900.0f, 5000.0f };
+        s.caseFormantQ  = { 2.8f, 3.5f, 2.4f, 2.2f };
+        s.caseFormantW  = { 0.95f, 0.35f, 0.14f, 0.08f };
+        s.structGroanHz = 95.0f; s.structGroanQ = 1.6f; s.structGroanGain = 0.002f;
+        s.bulkheadFeedFrac = 0.00f; s.bulkheadLpHz = 1200.0f;
+        s.wStarterAir    = { 0.32f, 0.92f, 1.25f, 0.65f };
+        s.wStarterStruct = { 0.00f, 0.05f, 0.05f, 0.00f };
+        s.starterPanL = 0.56f;
     }
 
     // Official Royal Enfield 650 Twin Factory Dyno Curve (47.6 PS @ 7,250 RPM, 52.3 Nm @ 5,150 RPM)
@@ -1425,8 +1712,8 @@ inline EngineConfig makeHeroSplendor_100() {
     e.airCooledWallTempK = 545.0; // Finned horizontal air-cooled barrel
     e.bankGravityCos = 0.1736;    // ~80-deg near-horizontal Honda C100 cylinder angle!
     e.tachMaxRpm = 10000.0;
-    e.starterRpm = 380.0;
-    e.starterTorque = 17.0; // Authentic 97.2cc self-starter flywheel torque
+    e.starterRpm = 480.0;
+    e.starterTorque = 21.0; // Authentic Hero/Mitsuba 0.28 kW 25H-chain sprag self-starter torque
     e.baseSparkLow = 8.0;
     e.baseSparkHigh = 22.5; // Optimal positive CA50 at 8,000-8,800 RPM!
     e.baseBurnDurDeg = 42.0;
@@ -1495,6 +1782,43 @@ inline EngineConfig makeHeroSplendor_100() {
         g.wDiffOrChain  = { 0.48f, 0.78f, 0.62f, 0.42f };
         g.wLash         = { 0.35f, 0.80f, 0.50f, 0.40f };
         g.primaryPanR = 0.55f; g.chainShiftPanL = 0.57f;
+    }
+
+    // F6 Hero Splendor Plus 97.2cc — Hero/Mitsuba 31210-KWA-942 0.28 kW 9/22T Spur + 25H-62L Wet Chain + 3-Roller Sprag
+    {
+        auto& s = e.starter;
+        s.type = StarterType::SpragChainPMDC;
+        s.ringTeeth = 41; s.pinionTeeth = 12; s.internalRatio = 2.4444f; s.totalRatio = 8.3519f;
+        s.ringMeshOrder = 41.00f; s.stage1MeshOrder = 75.17f; s.commOrder = 100.22f; s.auxOrder = 0.0f;
+        s.stallTorqueNm = 21.0; s.noLoadCrankRpm = 480.0; s.nomCrankRpm = 480.0;
+        s.battVocV = 12.6; s.battLoopOhm = 0.0420; s.stallCurrentA = 55.0; s.weakBattEsrMult = 1.20; s.hasSupercap = false;
+        s.reflectedInertiaKgM2 = 0.00126; s.compTorqueRefNm = 10.0; s.solenoidThrowSec = 0.0035f;
+        s.overrunSurgeFrac = 0.03f; s.pinionRetractTauSec = 0.010f; s.spinDownSpeedTauSec = 0.045f; s.spinDownAmpTauSec = 0.038f;
+        s.brushDragRadS2 = 3200.0f; s.unloadedMeshFrac = 0.42f;
+        s.retractChirpGain = 0.00f; s.retractChirpStartHz = 0.0f; s.retractChirpPeakHz = 0.0f; s.retractChirpDurSec = 0.00f; s.retractSnapGain = 0.00f;
+        s.clackGain = 0.036f; s.clackStage2DelayMs = 3.5f; s.clackStage2Boost = 1.75f; s.clackPulseLoMs = 0.85f; s.clackPulseHiMs = 0.55f;
+        s.clackFreqHz = { 1350.0f, 2100.0f, 2900.0f, 3650.0f };
+        s.clackQ      = { 7.5f, 9.5f, 8.5f, 9.0f };
+        s.clackS1W    = { 0.12f, 0.28f, 0.60f, 1.00f };
+        s.clackS2W    = { 0.42f, 1.00f, 0.55f, 0.40f };
+        s.clackChassisHz = 0.0f; s.clackChassisQ = 2.0f; s.clackChassisGain = 0.000f;
+        s.masterCrankGain = 0.0140f;
+        s.ringMeshW = 0.16f; s.ringH2Frac = 0.09f; s.ringH3Frac = 0.00f;
+        s.stage1MeshW = 0.28f; s.stage1H2Frac = 0.35f; s.stage1H3Frac = 0.00f; s.stage1H4Frac = 0.00f;
+        s.commW = { 0.28f, 1.00f, 0.22f, 0.46f };
+        s.auxW = 0.00f; s.auxH2Frac = 0.00f;
+        s.brushNoiseW = 0.44f; s.brushCenterHz = 2700.0f; s.brushQ = 0.72f;
+        s.pitchJitterFrac = 0.0040f; s.loadAmDepth = 0.00f; s.velPowerExp = 3.70f;
+        s.housingHpHz = 280.0f; s.housingLpHz = 6400.0f;
+        s.caseDryFrac = 0.82f;
+        s.caseFormantHz = { 1480.0f, 2950.0f, 4100.0f, 0.0f };
+        s.caseFormantQ  = { 2.2f, 2.4f, 2.2f, 2.0f };
+        s.caseFormantW  = { 0.24f, 0.18f, 0.12f, 0.00f };
+        s.structGroanHz = 0.0f; s.structGroanQ = 1.6f; s.structGroanGain = 0.000f;
+        s.bulkheadFeedFrac = 0.00f; s.bulkheadLpHz = 1000.0f;
+        s.wStarterAir    = { 0.34f, 0.98f, 1.48f, 0.48f };
+        s.wStarterStruct = { 0.00f, 0.00f, 0.00f, 0.00f };
+        s.starterPanL = 0.60f;
     }
 
     // Official Hero Splendor Plus BS6 FI Dyno Reference (8.02 PS @ 8,000 RPM, 8.05 Nm @ 6,000 RPM)
@@ -1624,8 +1948,8 @@ inline EngineConfig makeDodgeHellcat_62V8() {
     e.coldStartFlareRatio = 1.72;  // Thunderous ~1,070 RPM HEMI cold bark!
     e.bankGravityCos = 0.7071;     // 90-deg V8 -> banks angled 45 deg from vertical (cos 45 = 0.7071)
     e.tachMaxRpm = 7000.0;
-    e.starterRpm = 225.0;
-    e.starterTorque = 360.0; // Authentic 6.2L V8 planetary starter flywheel torque
+    e.starterRpm = 208.0;
+    e.starterTorque = 340.0; // Authentic Denso 2.0 kW OSGR V8 starter flywheel torque
     e.baseSparkLow = 11.0;
     e.baseSparkHigh = 25.0;
     e.baseBurnDurDeg = 42.0;
@@ -1693,6 +2017,43 @@ inline EngineConfig makeDodgeHellcat_62V8() {
         g.wTunnelBypass = { 0.00f, 0.20f, 0.00f, 0.00f };
         g.wDiffOrChain  = { 0.90f, 0.82f, 0.10f, 0.58f };
         g.wLash         = { 0.85f, 0.92f, 0.24f, 0.62f };
+    }
+
+    // F7 Dodge Challenger SRT Hellcat 6.2L V8 — Denso 428000-8390 (68066177AB) 2.0 kW OSGR Spur Reduction
+    {
+        auto& s = e.starter;
+        s.type = StarterType::SolenoidBendixOSGR;
+        s.ringTeeth = 131; s.pinionTeeth = 13; s.internalRatio = 3.9000f; s.totalRatio = 39.3000f;
+        s.ringMeshOrder = 131.00f; s.stage1MeshOrder = 393.00f; s.commOrder = 1061.10f; s.auxOrder = 157.20f;
+        s.stallTorqueNm = 440.0; s.noLoadCrankRpm = 262.0; s.nomCrankRpm = 208.0;
+        s.battVocV = 12.6; s.battLoopOhm = 0.0110; s.stallCurrentA = 480.0; s.weakBattEsrMult = 0.90; s.hasSupercap = false;
+        s.reflectedInertiaKgM2 = 0.062; s.compTorqueRefNm = 160.0; s.solenoidThrowSec = 0.020f;
+        s.overrunSurgeFrac = 0.12f; s.pinionRetractTauSec = 0.040f; s.spinDownSpeedTauSec = 0.095f; s.spinDownAmpTauSec = 0.080f;
+        s.brushDragRadS2 = 2100.0f; s.unloadedMeshFrac = 0.25f;
+        s.retractChirpGain = 0.48f; s.retractChirpStartHz = 2950.0f; s.retractChirpPeakHz = 3280.0f; s.retractChirpDurSec = 0.048f; s.retractSnapGain = 0.22f;
+        s.clackGain = 0.056f; s.clackStage2DelayMs = 24.0f; s.clackStage2Boost = 1.28f; s.clackPulseLoMs = 3.40f; s.clackPulseHiMs = 0.85f;
+        s.clackFreqHz = { 305.0f, 738.0f, 1380.0f, 3650.0f };
+        s.clackQ      = { 2.6f, 5.5f, 8.5f, 6.0f };
+        s.clackS1W    = { 0.22f, 0.48f, 0.82f, 0.52f };
+        s.clackS2W    = { 0.68f, 0.95f, 0.78f, 0.40f };
+        s.clackChassisHz = 95.0f; s.clackChassisQ = 2.1f; s.clackChassisGain = 0.028f;
+        s.masterCrankGain = 0.0095f;
+        s.ringMeshW = 0.46f; s.ringH2Frac = 0.52f; s.ringH3Frac = 0.18f;
+        s.stage1MeshW = 0.88f; s.stage1H2Frac = 0.34f; s.stage1H3Frac = 0.00f; s.stage1H4Frac = 0.00f;
+        s.commW = { 0.42f, 0.06f, 0.00f, 0.00f };
+        s.auxW = 0.14f; s.auxH2Frac = 0.00f;
+        s.brushNoiseW = 0.36f; s.brushCenterHz = 2750.0f; s.brushQ = 0.82f;
+        s.pitchJitterFrac = 0.0045f; s.loadAmDepth = 0.76f; s.velPowerExp = 0.45f;
+        s.housingHpHz = 180.0f; s.housingLpHz = 5400.0f;
+        s.caseDryFrac = 0.52f;
+        s.caseFormantHz = { 738.0f, 1340.0f, 2550.0f, 3500.0f };
+        s.caseFormantQ  = { 2.4f, 1.9f, 2.2f, 2.0f };
+        s.caseFormantW  = { 0.42f, 0.58f, 0.20f, 0.18f };
+        s.structGroanHz = 115.0f; s.structGroanQ = 1.6f; s.structGroanGain = 0.55f;
+        s.bulkheadFeedFrac = 0.00f; s.bulkheadLpHz = 900.0f;
+        s.wStarterAir    = { 0.16f, 0.02f, 1.00f, 0.42f };
+        s.wStarterStruct = { 0.06f, 1.45f, 0.06f, 0.14f };
+        s.starterPanL = 0.50f;
     }
 
     // Official Stock SRT Hellcat 6.2L Dyno Reference (727 PS / 717 hp @ 6,000 RPM, 881 Nm / 650 lb-ft @ 4,800 RPM)
@@ -1824,8 +2185,8 @@ inline EngineConfig makeLamborghiniAventador_SVJ() {
     e.coldStartFlareRatio = 1.78;    // Theatrical ~1,510 RPM Lamborghini V12 cold-start bark!
     e.bankGravityCos = 0.8660254;    // 60-deg V12 -> banks angled 30 deg from vertical (cos 30 = 0.866025)
     e.tachMaxRpm = 10000.0;
-    e.starterRpm = 260.0;
-    e.starterTorque = 320.0;         // High-torque V12 planetary flywheel starter
+    e.starterRpm = 279.0;
+    e.starterTorque = 290.0;         // Authentic Bosch/SEG 2.2 kW supercap-fed V12 planetary starter
     e.baseSparkLow = 11.0;
     e.baseSparkHigh = 23.0;
     e.baseBurnDurDeg = 37.5;         // Compact 95 mm pent-roof fast burn for 8,700 RPM
@@ -1900,6 +2261,43 @@ inline EngineConfig makeLamborghiniAventador_SVJ() {
         g.wDiffOrChain  = { 0.22f, 0.25f, 0.50f, 0.52f };
         g.wLash         = { 0.20f, 1.00f, 0.42f, 0.35f };
         g.primaryPanR = 0.52f; g.chainShiftPanL = 0.52f;
+    }
+
+    // F8 Lamborghini Aventador SVJ V12 — Bosch/SEG 0 001 153 015 (07M911024A) 2.2 kW PMGR + Supercapacitor + CFRP Bulkhead
+    {
+        auto& s = e.starter;
+        s.type = StarterType::SolenoidBendixPMGR;
+        s.ringTeeth = 110; s.pinionTeeth = 12; s.internalRatio = 4.1667f; s.totalRatio = 38.1944f;
+        s.ringMeshOrder = 110.00f; s.stage1MeshOrder = 348.33f; s.commOrder = 534.72f; s.auxOrder = 229.17f;
+        s.stallTorqueNm = 330.0; s.noLoadCrankRpm = 342.0; s.nomCrankRpm = 279.0;
+        s.battVocV = 12.8; s.battLoopOhm = 0.0040; s.stallCurrentA = 820.0; s.weakBattEsrMult = 1.20; s.hasSupercap = true;
+        s.reflectedInertiaKgM2 = 0.048; s.compTorqueRefNm = 125.0; s.solenoidThrowSec = 0.014f;
+        s.overrunSurgeFrac = 0.08f; s.pinionRetractTauSec = 0.028f; s.spinDownSpeedTauSec = 0.080f; s.spinDownAmpTauSec = 0.058f;
+        s.brushDragRadS2 = 2300.0f; s.unloadedMeshFrac = 0.24f;
+        s.retractChirpGain = 0.26f; s.retractChirpStartHz = 3450.0f; s.retractChirpPeakHz = 3750.0f; s.retractChirpDurSec = 0.022f; s.retractSnapGain = 0.00f;
+        s.clackGain = 0.038f; s.clackStage2DelayMs = 13.5f; s.clackStage2Boost = 1.40f; s.clackPulseLoMs = 1.90f; s.clackPulseHiMs = 0.90f;
+        s.clackFreqHz = { 330.0f, 515.0f, 1180.0f, 1920.0f };
+        s.clackQ      = { 3.2f, 5.5f, 8.0f, 9.5f };
+        s.clackS1W    = { 0.35f, 0.55f, 0.72f, 0.58f };
+        s.clackS2W    = { 0.58f, 0.88f, 0.95f, 0.72f };
+        s.clackChassisHz = 98.0f; s.clackChassisQ = 2.2f; s.clackChassisGain = 0.018f;
+        s.masterCrankGain = 0.0076f;
+        s.ringMeshW = 0.44f; s.ringH2Frac = 0.88f; s.ringH3Frac = 0.22f;
+        s.stage1MeshW = 0.50f; s.stage1H2Frac = 0.48f; s.stage1H3Frac = 0.00f; s.stage1H4Frac = 0.00f;
+        s.commW = { 0.96f, 0.36f, 0.00f, 0.00f };
+        s.auxW = 0.20f; s.auxH2Frac = 0.00f;
+        s.brushNoiseW = 0.46f; s.brushCenterHz = 2900.0f; s.brushQ = 0.72f;
+        s.pitchJitterFrac = 0.0055f; s.loadAmDepth = 0.28f; s.velPowerExp = 0.55f;
+        s.housingHpHz = 190.0f; s.housingLpHz = 6200.0f;
+        s.caseDryFrac = 0.65f;
+        s.caseFormantHz = { 1030.0f, 1620.0f, 2480.0f, 3450.0f };
+        s.caseFormantQ  = { 2.2f, 2.2f, 1.8f, 2.0f };
+        s.caseFormantW  = { 0.22f, 0.24f, 0.50f, 0.22f };
+        s.structGroanHz = 95.0f; s.structGroanQ = 1.8f; s.structGroanGain = 0.004f;
+        s.bulkheadFeedFrac = 1.00f; s.bulkheadLpHz = 3400.0f;
+        s.wStarterAir    = { 0.78f, 0.28f, 1.00f, 0.85f };
+        s.wStarterStruct = { 0.12f, 2.20f, 0.25f, 0.18f };
+        s.starterPanL = 0.50f;
     }
 
     // Official Lamborghini Aventador SVJ Factory Dyno Curve (770 PS @ 8,500 RPM, 720 Nm @ 6,750 RPM)

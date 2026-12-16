@@ -2,7 +2,7 @@
   ENGINE: Porsche 911 GT3 (992) 4.0L Flat-6 [STOCK SPEC]
   Disp: 3995.8 cc | Bore x Stroke: 102.0 x 81.5 mm | CR: 13.3:1 | Firing: 1-6-2-4-3-5
 ===========================================================================
-  [IDLE] Mean:  820.7 rpm (target 850, filtered span 37.2) | MAP: -59.5 kPa | AudioRMS: 0.020 | CPU: 23.0% of 1 core | NaN: NONE
+  [IDLE] Mean:  820.7 rpm (target 850, filtered span 37.2) | MAP: -59.5 kPa | AudioRMS: 0.020 | CPU: 22.8% of 1 core | NaN: NONE
   [DYNO] RPM    | Sim Nm          (Ref Nm) | Sim PS  (Ref PS) | VE%    | Boost  | Pmax   | ExhC 
          -------+--------------------------+-----------------+--------+--------+--------+------
            1500 |   293.6  ( 295.0)  -0.5% |   64.7  (  63.0) |  69.8% | +0.00b |  64.1b |  600C | AFR 13.52 | actual 1535 rpm
@@ -27,7 +27,7 @@
   ENGINE: Toyota Supra MK4 (A80) 3.0L 2JZ-GTE [STOCK SPEC]
   Disp: 2997.3 cc | Bore x Stroke: 86.0 x 86.0 mm | CR: 8.5:1 | Firing: 1-5-3-6-2-4
 ===========================================================================
-  [IDLE] Mean:  726.8 rpm (target 720, filtered span 26.5) | MAP: -80.6 kPa | AudioRMS: 0.039 | CPU: 24.9% of 1 core | NaN: NONE
+  [IDLE] Mean:  726.8 rpm (target 720, filtered span 26.5) | MAP: -80.6 kPa | AudioRMS: 0.039 | CPU: 25.4% of 1 core | NaN: NONE
   [DYNO] RPM    | Sim Nm          (Ref Nm) | Sim PS  (Ref PS) | VE%    | Boost  | Pmax   | ExhC 
          -------+--------------------------+-----------------+--------+--------+--------+------
            1500 |   217.1  ( 210.0)   3.4% |   47.2  (  44.8) |  80.0% | +0.01b |  35.4b |  727C | AFR 12.35 | actual 1523 rpm
@@ -52,7 +52,7 @@
   ENGINE: Toyota Supra MK4 (A80) 3.0L 2JZ-GTE [STAGE-2]
   Disp: 2997.3 cc | Bore x Stroke: 86.0 x 86.0 mm | CR: 8.5:1 | Firing: 1-5-3-6-2-4
 ===========================================================================
-  [IDLE] Mean:  739.0 rpm (target 720, filtered span 37.7) | MAP: -80.9 kPa | AudioRMS: 0.042 | CPU: 25.1% of 1 core | NaN: NONE
+  [IDLE] Mean:  739.0 rpm (target 720, filtered span 37.7) | MAP: -80.9 kPa | AudioRMS: 0.042 | CPU: 25.2% of 1 core | NaN: NONE
   [DYNO] rpm | Nm | PS | VE | boost | Pmax | EGT | AFR | measured rpm
          -------+--------------------------+-----------------+--------+--------+--------+------
            1500 |   216.8 Nm |   47.1 PS |  80.1% | +0.01b |  35.2b |  728C | AFR 12.35 | actual 1523 rpm
@@ -78,7 +78,7 @@
   ENGINE: Suzuki Hayabusa Gen 3 (GSX1300R) 1340cc [STOCK SPEC]
   Disp: 1339.8 cc | Bore x Stroke: 81.0 x 65.0 mm | CR: 12.5:1 | Firing: 1-2-4-3
 ===========================================================================
-  [IDLE] Mean: 1112.4 rpm (target 1150, filtered span 71.0) | MAP: -61.3 kPa | AudioRMS: 0.020 | CPU: 19.8% of 1 core | NaN: NONE
+  [IDLE] Mean: 1112.4 rpm (target 1150, filtered span 71.0) | MAP: -61.3 kPa | AudioRMS: 0.020 | CPU: 20.1% of 1 core | NaN: NONE
   [DYNO] RPM    | Sim Nm          (Ref Nm) | Sim PS  (Ref PS) | VE%    | Boost  | Pmax   | ExhC 
          -------+--------------------------+-----------------+--------+--------+--------+------
            2000 |   100.9  (  88.0)  14.7% |   29.7  (  25.1) |  77.8% | +0.00b |  36.5b |  715C | AFR 13.38 | actual 2038 rpm
@@ -104,7 +104,7 @@
   ENGINE: Maruti Suzuki Swift K12N DualJet 1.2L (India) [STOCK SPEC]
   Disp: 1197.0 cc | Bore x Stroke: 73.0 x 71.5 mm | CR: 12.0:1 | Firing: 1-3-4-2
 ===========================================================================
-  [IDLE] Mean:  771.8 rpm (target 750, filtered span 45.4) | MAP: -80.3 kPa | AudioRMS: 0.013 | CPU: 17.7% of 1 core | NaN: NONE
+  [IDLE] Mean:  771.8 rpm (target 750, filtered span 45.4) | MAP: -80.3 kPa | AudioRMS: 0.013 | CPU: 18.0% of 1 core | NaN: NONE
   [DYNO] RPM    | Sim Nm          (Ref Nm) | Sim PS  (Ref PS) | VE%    | Boost  | Pmax   | ExhC 
          -------+--------------------------+-----------------+--------+--------+--------+------
            1500 |    86.7  (  78.0)  11.1% |   19.0  (  16.7) |  74.4% | +0.00b |  43.2b |  666C | AFR 13.38 | actual 1521 rpm
@@ -156,7 +156,7 @@
   ENGINE: Hero Splendor Plus 97.2cc Single (India) [STOCK SPEC]
   Disp: 97.2 cc | Bore x Stroke: 50.0 x 49.5 mm | CR: 9.9:1 | Firing: 1 (0.5x 4-Stroke)
 ===========================================================================
-  [IDLE] Mean: 1376.8 rpm (target 1400, filtered span 25.5) | MAP: -59.7 kPa | AudioRMS: 0.008 | CPU: 13.8% of 1 core | NaN: NONE
+  [IDLE] Mean: 1376.8 rpm (target 1400, filtered span 25.5) | MAP: -59.7 kPa | AudioRMS: 0.008 | CPU: 14.5% of 1 core | NaN: NONE
   [DYNO] RPM    | Sim Nm          (Ref Nm) | Sim PS  (Ref PS) | VE%    | Boost  | Pmax   | ExhC 
          -------+--------------------------+-----------------+--------+--------+--------+------
            2000 |     6.5  (   5.8)  11.5% |    2.0  (   1.6) |  77.8% | +0.00b |  35.2b |  706C | AFR 13.23 | actual 2031 rpm
@@ -179,7 +179,7 @@
   ENGINE: Dodge Challenger SRT Hellcat 6.2L SC HEMI V8 [STOCK SPEC]
   Disp: 6165.6 cc | Bore x Stroke: 103.9 x 90.9 mm | CR: 9.5:1 | Firing: 1-8-4-3-6-5-7-2
 ===========================================================================
-  [IDLE] Mean:  673.4 rpm (target 660, filtered span 44.6) | MAP: -80.5 kPa | AudioRMS: 0.021 | CPU: 27.1% of 1 core | NaN: NONE
+  [IDLE] Mean:  673.4 rpm (target 660, filtered span 44.6) | MAP: -80.5 kPa | AudioRMS: 0.021 | CPU: 27.8% of 1 core | NaN: NONE
   [DYNO] RPM    | Sim Nm          (Ref Nm) | Sim PS  (Ref PS) | VE%    | Boost  | Pmax   | ExhC 
          -------+--------------------------+-----------------+--------+--------+--------+------
            1500 |   737.7  ( 680.0)   8.5% |  163.5  ( 145.1) | 121.6% | +0.52b |  78.7b |  659C | AFR 12.05 | actual 1550 rpm
@@ -230,7 +230,7 @@
   ENGINE: Lamborghini Aventador SVJ 6.5L NA V12 [STOCK SPEC]
   Disp: 6498.5 cc | Bore x Stroke: 95.0 x 76.4 mm | CR: 11.8:1 | Firing: 1-12-4-9-2-11-6-7-3-10-5-8
 ===========================================================================
-  [IDLE] Mean:  836.4 rpm (target 850, filtered span 25.5) | MAP: -75.6 kPa | AudioRMS: 0.010 | CPU: 31.5% of 1 core | NaN: NONE
+  [IDLE] Mean:  836.4 rpm (target 850, filtered span 25.5) | MAP: -75.6 kPa | AudioRMS: 0.010 | CPU: 31.9% of 1 core | NaN: NONE
   [DYNO] RPM    | Sim Nm          (Ref Nm) | Sim PS  (Ref PS) | VE%    | Boost  | Pmax   | ExhC 
          -------+--------------------------+-----------------+--------+--------+--------+------
            1500 |   443.5  ( 450.0)  -1.4% |   97.3  (  96.1) |  67.8% | +0.00b |  59.1b |  639C | AFR 13.38 | actual 1536 rpm

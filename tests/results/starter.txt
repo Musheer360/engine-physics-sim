@@ -1,0 +1,51 @@
+=== GATE 1: Solenoid Bendix Clack vs Sprag Lash & Bulkhead Contrast ===
+  F1 PORSCHE 992 GT3 [CAR ] onset2ms=0.0178 steady=0.0087 excess=+6.26dB band180-1.2k=0.00643 lt400=0.00516 step=0.0106
+  F2 SUPRA 2JZ-GTE [CAR ] onset2ms=0.0140 steady=0.0052 excess=+8.69dB band180-1.2k=0.00564 lt400=0.00399 step=0.0055
+  F3 HAYABUSA 1340 [BIKE] onset2ms=0.0117 steady=0.0106 lf/hf=0.049 lt350=0.00021 lt400=0.00045 step=0.0121
+  F4 SWIFT K12N    [CAR ] onset2ms=0.0170 steady=0.0050 excess=+10.70dB band180-1.2k=0.00565 lt400=0.00325 step=0.0062
+  F5 RE 650 TWIN   [BIKE] onset2ms=0.0081 steady=0.0053 lf/hf=0.156 lt350=0.00045 lt400=0.00083 step=0.0068
+  F6 SPLENDOR 100  [BIKE] onset2ms=0.0061 steady=0.0123 lf/hf=0.270 lt350=0.00045 lt400=0.00048 step=0.0141
+  F7 HELLCAT V8    [CAR ] onset2ms=0.0160 steady=0.0071 excess=+7.03dB band180-1.2k=0.00546 lt400=0.00549 step=0.0143
+  F8 SVJ V12       [CAR ] onset2ms=0.0221 steady=0.0077 excess=+9.16dB band180-1.2k=0.00809 lt400=0.00581 step=0.0073
+  [CONTRAST] Car mean <400Hz=0.00474 vs Bike mean <400Hz=0.00059 (ratio=8.08x, req >3.5x)
+  [BULKHEAD m1] F8 SVJ 1.2-2.8k=-1.22dB cent=2074Hz | F7 Hellcat 1.2-2.8k=-13.83dB cent=277Hz | delta=+12.61dB
+
+=== GATE 2: Kinematic Order Tracking, Centroid Lift & Cadence (F1-F8) ===
+  F1 PORSCHE 992 GT3 rpm=254.2 [215..270] prim(365.5x)=+18.9dB ring(132x)=+16.2dB cent=2097Hz AM=4.28dB
+  F2 SUPRA 2JZ-GTE rpm=193.0 [170..220] prim(447.2x)= +7.4dB ring(115x)= -0.7dB cent=1676Hz AM=6.24dB
+  F3 HAYABUSA 1340 rpm=354.3 [285..365] prim(267.1x)= +5.9dB ring(44x)=+10.3dB cent=2496Hz AM=4.87dB
+  F4 SWIFT K12N    rpm=251.5 [225..280] prim(545.8x)=+13.7dB ring(118x)= +5.4dB cent=1853Hz AM=9.37dB
+  F5 RE 650 TWIN   rpm=309.5 [265..340] prim(271.1x)=+28.2dB ring(73x)=+20.1dB cent=1715Hz AM=7.55dB
+    [F5 270/450] detected 5 TDC minima, short/(short+long)=0.380 (ideal 0.375, req [0.32..0.43])
+  F6 SPLENDOR 100  rpm=475.7 [420..520] prim(200.4x)=+20.0dB ring(41x)=+19.1dB cent=1868Hz AM=3.85dB
+    [F6 0.5x LUG] p05=421.5 p95=538.0 mean=475.7 swing=0.245 (req >= 0.180)
+  F7 HELLCAT V8    rpm=212.2 [180..235] prim(393.0x)=+13.5dB ring(131x)=+12.7dB cent=1124Hz AM=10.44dB
+  F8 SVJ V12       rpm=275.5 [250..310] prim(534.7x)=+34.6dB ring(110x)=+31.7dB cent=2277Hz AM=2.55dB
+
+=== GATE 3: Catch Transition & Freewheel Spin-Down Tail (F1-F8) ===
+  F1 PORSCHE 992 GT3 catch=0.814s postRpm=1099 | arm0= 1263 ->20ms=0.73 ->550ms=0.000 | tail=0.00711 decay=29.5dB active650=0 step=0.0180
+  F2 SUPRA 2JZ-GTE catch=0.933s postRpm=2045 | arm0= 1098 ->20ms=0.82 ->550ms=0.000 | tail=0.00402 decay=23.3dB active650=0 step=0.0135
+  F3 HAYABUSA 1340 catch=0.605s postRpm=1435 | arm0= 1142 ->20ms=0.65 ->550ms=0.000 | tail=0.00422 decay=35.3dB active650=0 step=0.0117
+  F4 SWIFT K12N    catch=0.724s postRpm=1773 | arm0= 1403 ->20ms=0.76 ->550ms=0.000 | tail=0.00211 decay=52.3dB active650=0 step=0.0064
+  F5 RE 650 TWIN   catch=0.920s postRpm=1063 | arm0= 1017 ->20ms=0.85 ->550ms=0.000 | tail=0.00248 decay=55.6dB active650=0 step=0.0087
+  F6 SPLENDOR 100  catch=0.684s postRpm=1510 | arm0=  441 ->20ms=0.52 ->550ms=0.000 | tail=0.00168 decay=52.4dB active650=0 step=0.0138
+  F7 HELLCAT V8    catch=0.822s postRpm=1795 | arm0=  831 ->20ms=0.76 ->550ms=0.000 | tail=0.01135 decay=63.3dB active650=0 step=0.0343
+  F8 SVJ V12       catch=0.639s postRpm=2295 | arm0= 1182 ->20ms=0.74 ->550ms=0.000 | tail=0.00306 decay=36.8dB active650=0 step=0.0109
+
+=== GATE 4: Weak-Battery Droop (SOC=0.25) & Seized-Engine Lockout (F1-F8) ===
+  F1 PORSCHE 992 GT3 SOC1.0=265.6rpm(1762Hz) SOC0.25=169.8rpm(1192Hz) droop= 36.1% | seized click=0.00911 late=0.000230 lock=1/1
+  F2 SUPRA 2JZ-GTE SOC1.0=189.0rpm(1286Hz) SOC0.25=126.0rpm( 999Hz) droop= 33.3% | seized click=0.00511 late=0.000332 lock=1/1
+  F3 HAYABUSA 1340 SOC1.0=377.8rpm(1608Hz) SOC0.25=276.9rpm(1407Hz) droop= 26.7% | seized click=0.00268 late=0.000093 lock=1/1
+  F4 SWIFT K12N    SOC1.0=252.8rpm(2477Hz) SOC0.25=199.8rpm(2125Hz) droop= 21.0% | seized click=0.00850 late=0.000005 lock=1/1
+  F5 RE 650 TWIN   SOC1.0=314.7rpm(1457Hz) SOC0.25=252.5rpm(1284Hz) droop= 19.8% | seized click=0.00320 late=0.000006 lock=1/1
+  F6 SPLENDOR 100  SOC1.0=472.7rpm(1640Hz) SOC0.25=400.1rpm(1425Hz) droop= 15.4% | seized click=0.00202 late=0.000005 lock=1/1
+  F7 HELLCAT V8    SOC1.0=207.8rpm(1137Hz) SOC0.25=133.8rpm( 708Hz) droop= 35.6% | seized click=0.00422 late=0.000007 lock=1/1
+  F8 SVJ V12       SOC1.0=276.4rpm(2615Hz) SOC0.25=211.9rpm(2125Hz) droop= 23.3% | seized click=0.00936 late=0.000037 lock=1/1
+
+=== GATE 5: 0.00% Running-Engine CPU Early-Out Verification ===
+  HELLCAT V8    @ 5900 RPM WOT (2.0s): starter.isActive() ever true = 0
+  SVJ V12       @ 8500 RPM WOT (2.0s): starter.isActive() ever true = 0
+  [CPU] Early-out (16s / 768k calls, min-of-3 QPC): 0.0099% of 1 core (allZero=1, req <0.02%)
+  [CPU] Active crank (4s / 192k calls, min-of-3 QPC): 0.1929% of 1 core (req <0.35%)
+
+starter_test failures=0

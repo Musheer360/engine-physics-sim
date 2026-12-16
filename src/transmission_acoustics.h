@@ -669,7 +669,7 @@ struct TransmissionAcoustics {
 
         // Determine active continuous stages (DynoHold cars: ALL zero -> 0 cycles!)
         const bool headActive = (gb.zHeadIn > 0) && (
-            (gb.hasWetClutch && rpm > 400.0) ||
+            (gb.hasWetClutch && rpm > 580.0) ||
             (gb.arch == GearboxArch::HelicalManualCountershaft && inGear && engage > 0.05 && rpm > 300.0)
         );
         const bool gearActive = inGear && (actualGear != gb.directDriveGear) && (engage > 0.05) &&

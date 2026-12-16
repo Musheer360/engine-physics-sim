@@ -10,6 +10,7 @@
 #include "gas_dynamics_1d.h"
 #include "acoustic_convolver.h"
 #include "transmission_acoustics.h"
+#include "starter_acoustics.h"
 
 namespace gt3 {
 
@@ -760,6 +761,20 @@ public:
     double lastClutchSlipTorque = 0.0;
     double lastInstBrakeT = 0.0;
 
+    // 1:1 Linear DC Back-EMF Starter Physics & 48 kHz Acoustics Engine
+    StarterAcoustics starter{};
+    double starterArmOmega = 0.0;         // Physical starter armature shaft speed (rad/s)
+    bool   starterEngaged = false;        // True while one-way ORC/sprag clutch is locked & driving crank
+    bool   prevSolenoidCmd = false;       // Rising-edge detector for S1 engagement clack/tick
+    bool   wasStarterDriving = false;     // Falling-edge detector for S3 ORC retraction chirp / spin-down
+    bool   starterEngagePending = false;  // Latched 96k -> 48k S1 event flag
+    bool   starterSeizedPending = false;  // Latched 96k -> 48k seized-lockout flag
+    bool   starterReleasePending = false; // Latched 96k -> 48k S3 retraction/release flag
+    bool   lastSolenoidCmd = false;
+    float  starterThrowTimer = 0.0f;      // Solenoid throw / relay closure elapsed time (s)
+    float  lastStarterLoadFrac = 0.0f;    // Armature current fraction [0..1.35] for 48 kHz acoustics
+    float  lastCompLoadFrac = 0.0f;       // Instantaneous compression resisting torque fraction [0..1.25]
+
     // Dyno Sweep State
     bool   dynoSweepActive = false;
     double dynoSweepStartRpm = 1700.0;
@@ -793,8 +808,6 @@ public:
     ModalResonator injMode1, injMode2;        // EFI solenoid injector pintle rail resonances (2350 / 5150 Hz)
     ModalResonator beltFricBp;                // Accessory belt / timing-chain broadband friction (1.2-6.2 kHz)
     ButterworthLP4 blkCoverLp, vlvCoverLp;    // Dynamic block & valve-cover acoustic absorption
-    ButterworthLP4 mechCoverLp;               // Enclosed car bellhousing LP4 (2.4 kHz)
-    ButterworthLP2 bikeMechCoverLp;           // Cast-aluminum motorcycle crankcase LP2 (6.2-7.8 kHz)
     ModalResonator scBody1, scBody2, scBody3; // IHI cast-aluminum blower housing modes (1180 / 2380 / 3550 Hz)
     ButterworthLP4 scHousingLp4, scTurbLp4;   // 4th-order (-24 dB/oct) smooth aluminum housing & Mach-turbulence filters
     ModalResonator turboAeroMid;              // CT12B compressor intake aero band-shaping (2.6 kHz Q=0.58)
@@ -839,9 +852,6 @@ public:
     ButterworthLP4 antiImagingL, antiImagingR; // 15.6 kHz post-ADAA ultrasonic rolloff
     DcBlockerHP2 dcBlockL, dcBlockR;          // 2nd-order 6.0 Hz Butterworth double-precision DC blocker
     float cabinLpL = 0.0f, cabinLpR = 0.0f;
-    float gearPhase = 0.0f;
-    float starterNoiseLp = 0.0f;
-    float starterWhirLp = 0.0f;
     uint32_t rngState = 0x99267301u;
 
     // Live Telemetry Trace Buffers
@@ -986,8 +996,6 @@ public:
         dfcoActive = false;
         revCutTimer = 0.0;
         softCutCounter = 0;
-        starterNoiseLp = 0.0f;
-        starterWhirLp = 0.0f;
         overrunBurbleTimer = 0.0;
         autoBlipTimer = 0.0;
         manualAutoBlipTargetRpm = 0.0;
@@ -1007,6 +1015,18 @@ public:
         lastClutchSlipTorque = 0.0;
         lastInstBrakeT = 0.0;
         tx.reset(cfg, startRunning, omega);
+        starterArmOmega = 0.0;
+        starterEngaged = false;
+        prevSolenoidCmd = false;
+        wasStarterDriving = false;
+        starterEngagePending = false;
+        starterSeizedPending = false;
+        starterReleasePending = false;
+        lastSolenoidCmd = false;
+        starterThrowTimer = 0.0f;
+        lastStarterLoadFrac = 0.0f;
+        lastCompLoadFrac = 0.0f;
+        starter.reset(cfg.starter);
         dynoSweepActive = false;
         dynoSweepStartRpm = 1700.0;
         dynoSweepSettleTimer = 0.0;
@@ -1036,7 +1056,7 @@ public:
         prevTurboRpm1 = turboRpm;
         turboAccelSmooth = 0.0;
         turboBoostPa = 0.0;
-        turboChargeTempK = env.ambientTempK + 5.0;
+        turboChargeTempK = startRunning ? (env.ambientTempK + 5.0) : env.ambientTempK;
         secondShaftAngle = turboAngleRad = 0.0;
         chargePipeP = 0.0;
         compMdot = 0.0;
@@ -1046,10 +1066,10 @@ public:
         prevSurgeRevVel = 0.0;
         double vPkt0 = (cfg.scDispPerRev > 0.0 ? cfg.scDispPerRev : 0.00238) / 5.0;
         double pAmbD = env.ambientPressurePa();
-        double mPkt0 = pAmbD * vPkt0 / (287.5 * (env.ambientTempK + 5.0));
+        double mPkt0 = pAmbD * vPkt0 / (287.5 * turboChargeTempK);
         for (int k = 0; k < 5; ++k) {
             scPocketM[k] = mPkt0;
-            scPocketT[k] = env.ambientTempK + 5.0;
+            scPocketT[k] = turboChargeTempK;
             scPocketP[k] = pAmbD;
         }
         scDischPulse = 0.0f;
@@ -1140,14 +1160,8 @@ public:
         float blkLpHz = std::max(3800.0f, cfg.blockFreqs[2] * (cfg.isMotorcycle ? 1.65f : 1.30f));
         blkCoverLp.configure(std::min(blkLpHz, 7400.0f), static_cast<float>(SIM_RATE_HZ));
         vlvCoverLp.configure(6800.0f, static_cast<float>(SIM_RATE_HZ));
-        mechCoverLp.configure(2400.0f, static_cast<float>(SIM_RATE_HZ));
-        float bikeMechHz = (cfg.id == EngineId::SuzukiHayabusa_G3) ? 7000.0f
-                         : (cfg.id == EngineId::RoyalEnfield_650)  ? 6800.0f : 6200.0f;
-        bikeMechCoverLp.configure(bikeMechHz, static_cast<float>(SIM_RATE_HZ));
         blkCoverLp.reset();
         vlvCoverLp.reset();
-        mechCoverLp.reset();
-        bikeMechCoverLp.reset();
         vlvPulseL = vlvPulseR = 0.0f;
 
         // Physics-driven forced-induction acoustic cavities & 4th-order (-24 dB/oct) aero filters
@@ -1269,7 +1283,6 @@ public:
         dcBlockR.configure(6.0, AUDIO_RATE_HZ);
         dcBlockL.reset(); dcBlockR.reset();
         cabinLpL = cabinLpR = 0.0f;
-        gearPhase = 0.0f;
 
         for (int b = 0; b < TelemetrySnapshot::TRACE_BINS; ++b) {
             auto kin = computeKinematics(cfg, (b * 2.0) * DEG2RAD);
@@ -2710,8 +2723,19 @@ public:
             prevTxGear = actualGear;
         }
         ++simTicksSinceReset;
+        const bool rawStarterCmd = ctrl.starterHeld;
+        const bool elecAvailable = health.protectedMode || (health.charge > 0.02 && health.starterC < 190.0);
+        const bool solenoidCmd   = rawStarterCmd && elecAvailable;
+        const bool crankAllowed  = solenoidCmd && !health.locked();
         if (health.locked()) { ctrl.ignitionOn = false; ctrl.starterHeld = false; }
-        if (!health.protectedMode && (health.starterC >= 190 || health.charge <= 0)) ctrl.starterHeld = false;
+        if (!elecAvailable)  { ctrl.starterHeld = false; }
+        if (solenoidCmd && !prevSolenoidCmd) {
+            starterEngagePending = true;
+            starterSeizedPending = health.locked();
+            if (!starterEngaged) starterThrowTimer = 0.0f;
+        }
+        prevSolenoidCmd = solenoidCmd;
+        lastSolenoidCmd = solenoidCmd;
         if (ctrl.gear != prevGear) clutchLocked = false;
         updateDME(ctrl, rpm);
 
@@ -3175,16 +3199,101 @@ public:
         double fricDir = (omega > 32.0) ? 1.0 : std::tanh(omega * 0.25);
         double fricTorque = (fmepPa * cfg.displacementTotal / FOUR_PI) * fricDir;
 
+        // Closed-Form Linear DC Back-EMF + Battery SOC/ESR Voltage Droop + Unilateral ORC/Sprag Reflected Inertia
         double starterTorque = 0.0;
-        double starterLoadFrac = 0.0;
-        if (ctrl.starterHeld && rpm < cfg.starterRpm * 1.40) {
-            double spdFrac = std::clamp(rpm / (cfg.starterRpm * 1.40), 0.0, 1.0);
-            starterTorque = cfg.starterTorque * (1.0 - 0.88 * spdFrac * spdFrac);
-            if (!health.protectedMode) {
-                starterTorque *= std::clamp(health.charge * 5.0, 0.0, 1.0) * std::clamp((190.0 - health.starterC) / 55.0, 0.0, 1.0);
+        double starterReflInertia = 0.0;
+        if (solenoidCmd || starterEngaged || starterArmOmega > 1.0) {
+            const auto& st = cfg.starter;
+            const double omegaNlCrank = st.noLoadCrankRpm * TWO_PI / 60.0;
+            const double rArm = 12.0 / std::max(st.stallCurrentA, 1.0);
+            const double soc = std::clamp(health.charge, 0.0, 1.0);
+            const double deadRamp = std::clamp(soc * 10.0, 0.0, 1.0);
+            const double coldFrac = std::clamp((60.0 - health.oilC) / 40.0, 0.0, 1.0);
+            const double vOc = st.battVocV * (st.hasSupercap
+                ? (0.82 + 0.18 * std::sqrt(soc))
+                : (0.72 + 0.28 * std::sqrt(soc))) * deadRamp;
+            const double rLoop = st.battLoopOhm * (1.0 + 0.25 * coldFrac)
+                               * (1.0 + st.weakBattEsrMult * (1.0 - soc));
+            const double thermScale = health.protectedMode
+                ? 1.0 : std::clamp((190.0 - health.starterC) / 55.0, 0.0, 1.0);
+
+            auto evalMotor = [&](double omegaCrankEquiv, double& outIArm) noexcept -> double {
+                double vEff = std::max(0.0, vOc - 12.0 * (omegaCrankEquiv / std::max(omegaNlCrank, 1.0)));
+                outIArm = vEff / (rArm + rLoop);
+                return st.stallTorqueNm * (outIArm / std::max(st.stallCurrentA, 1.0)) * thermScale;
+            };
+
+            if (crankAllowed) {
+                starterThrowTimer = std::min(starterThrowTimer + static_cast<float>(DT), 1.0f);
             }
-            health.starterJ += starterTorque * (12.0 + 0.30 * omega) * DT;
-            starterLoadFrac = std::clamp(1.0 - 0.65 * spdFrac, 0.25, 1.0);
+
+            const bool throwComplete = crankAllowed && (starterThrowTimer >= st.solenoidThrowSec);
+            const double omegaStCrank = starterArmOmega / static_cast<double>(st.totalRatio);
+            const bool genuineCatchOverrun = (rpmRevSmooth > st.noLoadCrankRpm * 1.25) || (omega > omegaNlCrank * 1.38);
+
+            if (throwComplete && !genuineCatchOverrun) {
+                double iArmCand = 0.0;
+                double tCand = evalMotor(omega, iArmCand);
+                if (omega <= omegaStCrank + 0.5 && tCand > 0.0) {
+                    // One-way ORC / Sprag LOCKED: starter drives crankshaft with reflected armature inertia!
+                    starterEngaged = true;
+                    starterArmOmega = omega * static_cast<double>(st.totalRatio);
+                    starterTorque = tCand;
+                    starterReflInertia = st.reflectedInertiaKgM2;
+                    health.starterJ += starterTorque * (12.0 + 0.30 * omega) * DT;
+                    lastStarterLoadFrac = static_cast<float>(std::clamp(iArmCand / std::max(st.stallCurrentA * 0.55, 1.0), 0.12, 1.35));
+                    lastCompLoadFrac    = static_cast<float>(std::clamp(-totalGasTorque / std::max(st.compTorqueRefNm, 1.0), 0.0, 1.25));
+                } else {
+                    // Brief post-TDC expansion rebound (single/twin): unilateral sprag freewheels without firing retraction!
+                    starterEngaged = false;
+                    double iArm = 0.0;
+                    double tMot = evalMotor(omegaStCrank, iArm);
+                    if (tMot > 0.0) {
+                        double alphaSt = tMot / std::max(st.reflectedInertiaKgM2, 0.001);
+                        double newOmegaSt = std::min(omegaStCrank + alphaSt * DT, omega);
+                        starterArmOmega = newOmegaSt * static_cast<double>(st.totalRatio);
+                    } else if (starterArmOmega > 0.0) {
+                        double decel = starterArmOmega / std::max(static_cast<double>(st.spinDownSpeedTauSec), 0.015)
+                                     + static_cast<double>(st.brushDragRadS2);
+                        starterArmOmega = std::max(0.0, starterArmOmega - decel * DT);
+                    }
+                    lastStarterLoadFrac = 0.18f;
+                    lastCompLoadFrac = 0.0f;
+                }
+                wasStarterDriving = true;
+            } else {
+                // Combustion catch overrun OR key release OR seized lockout
+                if (wasStarterDriving) {
+                    starterReleasePending = true;
+                }
+                starterEngaged = false;
+                wasStarterDriving = false;
+                if (health.locked()) {
+                    // Seized engine: immovable pinion/crankshaft -> zero armature spin!
+                    starterArmOmega = 0.0;
+                    lastStarterLoadFrac = 0.0f;
+                    lastCompLoadFrac = 0.0f;
+                } else if (crankAllowed && genuineCatchOverrun) {
+                    // Brief unloaded ORC surge while starter key/relay stays energized during catch!
+                    double targetArm = (omegaNlCrank * (1.0 + st.overrunSurgeFrac)) * static_cast<double>(st.totalRatio);
+                    starterArmOmega += (targetArm - starterArmOmega) * (DT / 0.025);
+                    lastStarterLoadFrac = 0.18f;
+                    lastCompLoadFrac = 0.0f;
+                } else if (starterArmOmega > 0.0) {
+                    // Unloaded PM/brush/oil-bath armature freewheel coast-down (ZERO std::exp at 96 kHz!)
+                    double decel = starterArmOmega / std::max(static_cast<double>(st.spinDownSpeedTauSec), 0.015)
+                                 + static_cast<double>(st.brushDragRadS2);
+                    starterArmOmega = std::max(0.0, starterArmOmega - decel * DT);
+                    if (starterArmOmega < 1.0) starterArmOmega = 0.0;
+                    lastStarterLoadFrac = 0.0f;
+                    lastCompLoadFrac = 0.0f;
+                }
+            }
+        } else {
+            starterEngaged = false;
+            wasStarterDriving = false;
+            lastStarterLoadFrac = 0.0f;
+            lastCompLoadFrac = 0.0f;
         }
 
         double instBrakeT = totalGasTorque - fricTorque - scParasiticTorque;
@@ -3193,7 +3302,7 @@ public:
         // Scale absorber rotor inertia appropriately for small-displacement engines (97 cc single vs 6.2 L V8).
         bool coupledDyno = ctrl.simMode == SimMode::DynoHold || ctrl.simMode == SimMode::DynoSweep;
         double dynoAbsorberI = std::min(0.014, cfg.engineInertia * 0.55);
-        double totalInertia = cfg.engineInertia + (coupledDyno ? dynoAbsorberI : 0.0);
+        double totalInertia = cfg.engineInertia + (coupledDyno ? dynoAbsorberI : 0.0) + starterReflInertia;
         double finalDrive = ctrl.shortFinalDrive ? cfg.finalDriveAlt : cfg.finalDriveStd;
         double clutchSlipTorque = 0.0;
         double effRedline = effectiveRedlineRpm(ctrl);
@@ -3799,33 +3908,7 @@ public:
         float vlvSound = vlvCoverLp.step((0.55f * valveModes[0].step(vlvSum)
                                         + 0.45f * valveModes[1].step(vlvSum)) * 0.95f * mechDispScale);
 
-        // 5. Realistic Bellhousing-Muffled 12V Starter, Unclamped Alias-Free Bike Primary Mesh & Modal Shift Snick
-        float mechWhine = 0.0f;
-        float starterGate = 0.0f;
-        if (ctrl.starterHeld && rpmRevSmooth < cfg.starterRpm * 1.55 && rpm > 12.0) {
-            float rampUp = static_cast<float>(std::clamp((rpm - 12.0) / 55.0, 0.0, 1.0));
-            float rampDn = static_cast<float>(std::clamp((cfg.starterRpm * 1.55 - rpmRevSmooth) / (cfg.starterRpm * 0.40), 0.0, 1.0));
-            starterGate = rampUp * rampDn;
-        }
-        if (starterGate > 0.001f) {
-            float motorHz = static_cast<float>(std::clamp(38.0 * (rpm / 60.0), 40.0, 250.0));
-            gearPhase += motorHz * static_cast<float>(TWO_PI * DT);
-            if (gearPhase > static_cast<float>(TWO_PI)) gearPhase -= static_cast<float>(TWO_PI);
-            starterNoiseLp += 0.022f * (randSigned() - starterNoiseLp);
-            float starterBoost = (cfg.id == EngineId::RoyalEnfield_650 || cfg.id == EngineId::MarutiSwift_K12N) ? 1.85f : 1.15f;
-            float rawStarter = ((gearPhase < motorHz*float(TWO_PI*DT) ? 1.2f : 0.f) + 0.12f*starterNoiseLp)
-                             * static_cast<float>(0.35 + 0.65 * starterLoadFrac) * starterGate * starterBoost;
-            starterWhirLp += 0.025f * (rawStarter - starterWhirLp);
-            mechWhine = starterWhirLp;
-        } else {
-            starterWhirLp = (std::abs(starterWhirLp) > 1e-18f) ? (starterWhirLp * 0.996f) : 0.0f;
-            mechWhine = starterWhirLp;
-        }
-
-        // Motorcycles use open cast-aluminum crankcase LP2 (6.2-7.8 kHz); cars keep enclosed 2.4 kHz LP4 bellhousing!
-        // (Continuous primary/gear/diff/chain mesh & 2/3-stage shift FSM run at 48 kHz inside TransmissionAcoustics!)
-        mechWhine = cfg.isMotorcycle ? bikeMechCoverLp.step(mechWhine) : mechCoverLp.step(mechWhine);
-        // Brass synchronizer gear-grind crunch (shift without clutch) — kept cleanly on contactSound!
+        // 5. Mechanical Contact, Gear-Grind Crunch & Structural Failure Resonators (Starter & Gearbox run at 48 kHz!)
         contactSound = 0;
         float grindExcite = 0.0f;
         if (shiftGrindTimer > 0.0) {
@@ -3914,10 +3997,10 @@ public:
                 busExR  = wMain * exhR + wCross * exhL;
                 busDirL = rearInW * (0.6f * inL + 0.4f * inR) + rearFiDir * fiL
                         + rearBlkW * blkSound + rearVlvW * vlvSound
-                        + 0.35f * (mechWhine + contactSound) + bikeHdrL;
+                        + 0.35f * contactSound + bikeHdrL;
                 busDirR = rearInW * (0.6f * inR + 0.4f * inL) + rearFiDir * fiR
                         + rearBlkW * blkSound + rearVlvW * vlvSound
-                        + 0.35f * (mechWhine + contactSound) + bikeHdrR;
+                        + 0.35f * contactSound + bikeHdrR;
                 break;
             }
             case MicPosition::DriverCockpit: {
@@ -3932,9 +4015,9 @@ public:
                     busExL  = bikeExW * rawExL;
                     busExR  = bikeExW * rawExR;
                     busDirL = bikeInW * (0.65f * inL + 0.35f * inR) + (isRe650 ? 0.62f : 0.38f) * blkSound + (isRe650 ? 0.52f : 0.32f) * vlvSound
-                            + 0.95f * mechWhine + 0.75f * contactSound + hdrW * bikeHdrL;
+                            + 0.75f * contactSound + hdrW * bikeHdrL;
                     busDirR = bikeInW * (0.65f * inR + 0.35f * inL) + (isRe650 ? 0.62f : 0.38f) * blkSound + (isRe650 ? 0.52f : 0.32f) * vlvSound
-                            + 0.95f * mechWhine + 0.75f * contactSound + hdrW * bikeHdrR;
+                            + 0.75f * contactSound + hdrW * bikeHdrR;
                 } else {
                     // Car cabin firewall attenuation on BOTH busEx AND busDir + floorpan bass shelf!
                     float cabAlpha = isGt3 ? 0.135f : (isSvj ? 0.015f : 0.060f);
@@ -3947,9 +4030,9 @@ public:
                     busExR  = cabExW * cabinLpR + floorW * floorpanLp;
                     float cabInW = isSvj ? 0.72f : 0.52f;
                     float rawDirL = cabInW * (0.62f * inL + 0.38f * inR) + cockpitFiDir * fiL
-                                  + 0.22f * blkSound + 0.14f * vlvSound + 0.85f * (mechWhine + contactSound);
+                                  + 0.22f * blkSound + 0.14f * vlvSound + 0.85f * contactSound;
                     float rawDirR = cabInW * (0.62f * inR + 0.38f * inL) + cockpitFiDir * fiR
-                                  + 0.22f * blkSound + 0.14f * vlvSound + 0.85f * (mechWhine + contactSound);
+                                  + 0.22f * blkSound + 0.14f * vlvSound + 0.85f * contactSound;
                     busDirL = rawDirL;
                     busDirR = rawDirR;
                 }
@@ -3964,17 +4047,16 @@ public:
                 float bayInW  = (cfg.id == EngineId::SuzukiHayabusa_G3) ? 0.95f : (isRe650 ? 0.85f : 0.72f);
                 float bayBlkW = isRe650 ? 0.85f : (cfg.isMotorcycle ? 0.58f : 0.34f);
                 float bayVlvW = isRe650 ? 0.72f : (cfg.isMotorcycle ? 0.46f : (isSvj ? 0.10f : 0.22f));
-                float bayMechW = cfg.isMotorcycle ? 1.15f : 0.75f;
                 float frontHdrL = (!cfg.isMotorcycle && !isMidRearEngine) ? (0.25f * colPunchL) : ((isRe650 ? 3.20f : 1.00f) * bikeHdrL);
                 float frontHdrR = (!cfg.isMotorcycle && !isMidRearEngine) ? (0.25f * colPunchR) : ((isRe650 ? 3.20f : 1.00f) * bikeHdrR);
                 busExL  = bayExW * (0.58f * exhL + 0.42f * exhR);
                 busExR  = bayExW * (0.58f * exhR + 0.42f * exhL);
                 busDirL = bayInW * (0.65f * inL + 0.35f * inR) + bayFiDir * fiL
                         + bayBlkW * blkSound + bayVlvW * vlvSound
-                        + bayMechW * mechWhine + 0.72f * contactSound + frontHdrL;
+                        + 0.72f * contactSound + frontHdrL;
                 busDirR = bayInW * (0.65f * inR + 0.35f * inL) + bayFiDir * fiR
                         + bayBlkW * blkSound + bayVlvW * vlvSound
-                        + bayMechW * mechWhine + 0.72f * contactSound + frontHdrR;
+                        + 0.72f * contactSound + frontHdrR;
                 break;
             }
             case MicPosition::DynoCell: {
@@ -3983,10 +4065,10 @@ public:
                 busExR  = wMain * exhR + wCross * exhL;
                 busDirL = 0.38f * (0.6f * inL + 0.4f * inR) + dynoFiDir * fiL
                         + 0.20f * blkSound + dynoVlvW * vlvSound
-                        + 0.45f * (mechWhine + contactSound) + bikeHdrL;
+                        + 0.45f * contactSound + bikeHdrL;
                 busDirR = 0.38f * (0.6f * inR + 0.4f * inL) + dynoFiDir * fiR
                         + 0.20f * blkSound + dynoVlvW * vlvSound
-                        + 0.45f * (mechWhine + contactSound) + bikeHdrR;
+                        + 0.45f * contactSound + bikeHdrR;
                 break;
             }
         }
@@ -4135,6 +4217,18 @@ public:
                 health.viscosity, actualGear, ctrl.shortFinalDrive, ctrl.highBoostMode
             );
 
+            // 48 kHz 100%-Physics Starter Motor Acoustics (S1-S3, strict 1-branch 0.000% running early-out!)
+            const auto& st = cfg.starter;
+            const StarterAudioOut stOut = starter.step48k(
+                st, omega, starterArmOmega,
+                lastSolenoidCmd, starterEngaged, (starterSeizedPending || health.locked()),
+                lastStarterLoadFrac, lastCompLoadFrac,
+                starterEngagePending, starterReleasePending
+            );
+            starterEngagePending = false;
+            starterSeizedPending = false;
+            starterReleasePending = false;
+
             switch (ctrl.micPos) {
                 case MicPosition::RearExhaust: {
                     float rearInW = isSvj ? 0.08f : ((cfg.id == EngineId::MarutiSwift_K12N) ? 0.05f : 0.16f);
@@ -4144,10 +4238,12 @@ public:
                     exh48R += wMain * exhTurbR + wCross * exhTurbL;
                     dir48L += rearInW * (0.6f * inTurbL + 0.4f * inTurbR) + rearInjW * injSound + rearBeltW * beltFric
                             + gb.wShiftCabin[0] * txOut.shiftCabL + gb.wGearUnder[0] * txOut.gearUnderL
-                            + gb.wDiffOrChain[0] * txOut.diffChainL + gb.wLash[0] * txOut.lash;
+                            + gb.wDiffOrChain[0] * txOut.diffChainL + gb.wLash[0] * txOut.lash
+                            + st.wStarterAir[0] * stOut.airL + st.wStarterStruct[0] * stOut.structL;
                     dir48R += rearInW * (0.6f * inTurbR + 0.4f * inTurbL) + rearInjW * injSound + rearBeltW * beltFric
                             + gb.wShiftCabin[0] * txOut.shiftCabR + gb.wGearUnder[0] * txOut.gearUnderR
-                            + gb.wDiffOrChain[0] * txOut.diffChainR + gb.wLash[0] * txOut.lash;
+                            + gb.wDiffOrChain[0] * txOut.diffChainR + gb.wLash[0] * txOut.lash
+                            + st.wStarterAir[0] * stOut.airR + st.wStarterStruct[0] * stOut.structR;
                     break;
                 }
                 case MicPosition::DriverCockpit: {
@@ -4161,10 +4257,12 @@ public:
                         exh48R += bikeExW * rawExTR;
                         dir48L += bikeInW * (0.65f * inTurbL + 0.35f * inTurbR) + 0.22f * injSound + 0.09f * beltFric
                                 + gb.wShiftCabin[1] * txOut.shiftCabL + gb.wGearUnder[1] * txOut.gearUnderL
-                                + gb.wDiffOrChain[1] * txOut.diffChainL + gb.wLash[1] * txOut.lash;
+                                + gb.wDiffOrChain[1] * txOut.diffChainL + gb.wLash[1] * txOut.lash
+                                + st.wStarterAir[1] * stOut.airL + st.wStarterStruct[1] * stOut.structL;
                         dir48R += bikeInW * (0.65f * inTurbR + 0.35f * inTurbL) + 0.22f * injSound + 0.09f * beltFric
                                 + gb.wShiftCabin[1] * txOut.shiftCabR + gb.wGearUnder[1] * txOut.gearUnderR
-                                + gb.wDiffOrChain[1] * txOut.diffChainR + gb.wLash[1] * txOut.lash;
+                                + gb.wDiffOrChain[1] * txOut.diffChainR + gb.wLash[1] * txOut.lash
+                                + st.wStarterAir[1] * stOut.airR + st.wStarterStruct[1] * stOut.structR;
                     } else {
                         float cabAlpha48 = isGt3 ? 0.25f : (isSvj ? 0.030f : 0.116f);
                         cabinTurbLpL += cabAlpha48 * (rawExTL - cabinTurbLpL);
@@ -4173,20 +4271,24 @@ public:
                         exh48L += cabExW * cabinTurbLpL;
                         exh48R += cabExW * cabinTurbLpR;
                         float cabInW = isSvj ? 0.72f : 0.52f;
-                        // PRE-firewall: under-hood gear mesh, rear diff, driveline lash
+                        // PRE-firewall: under-hood gear mesh, rear diff, driveline lash, airborne starter
                         float rawDirL = dir48L + cabInW * (0.62f * inTurbL + 0.38f * inTurbR) + 0.14f * injSound + 0.055f * beltFric
-                                      + gb.wGearUnder[1] * txOut.gearUnderL + gb.wDiffOrChain[1] * txOut.diffChainL + gb.wLash[1] * txOut.lash;
+                                      + gb.wGearUnder[1] * txOut.gearUnderL + gb.wDiffOrChain[1] * txOut.diffChainL + gb.wLash[1] * txOut.lash
+                                      + st.wStarterAir[1] * stOut.airL;
                         float rawDirR = dir48R + cabInW * (0.62f * inTurbR + 0.38f * inTurbL) + 0.14f * injSound + 0.055f * beltFric
-                                      + gb.wGearUnder[1] * txOut.gearUnderR + gb.wDiffOrChain[1] * txOut.diffChainR + gb.wLash[1] * txOut.lash;
+                                      + gb.wGearUnder[1] * txOut.gearUnderR + gb.wDiffOrChain[1] * txOut.diffChainR + gb.wLash[1] * txOut.lash
+                                      + st.wStarterAir[1] * stOut.airR;
                         dir48L = cabinDirLpL.step(rawDirL);
                         dir48R = cabinDirLpR.step(rawDirR);
                         if (cfg.hasSupercharger) {
                             dir48L += 0.08f * cabinCowlScL.step(rawDirL);
                             dir48R += 0.08f * cabinCowlScR.step(rawDirR);
                         }
-                        // POST-firewall bypass: in-cabin console shifter & central CFRP/transaxle tunnel whine!
-                        dir48L += gb.wShiftCabin[1] * txOut.shiftCabL + gb.wTunnelBypass[1] * txOut.tunnelBypassL;
-                        dir48R += gb.wShiftCabin[1] * txOut.shiftCabR + gb.wTunnelBypass[1] * txOut.tunnelBypassR;
+                        // POST-firewall bypass: in-cabin console shifter, tunnel whine & structural starter/CFRP bulkhead!
+                        dir48L += gb.wShiftCabin[1] * txOut.shiftCabL + gb.wTunnelBypass[1] * txOut.tunnelBypassL
+                                + st.wStarterStruct[1] * stOut.structL;
+                        dir48R += gb.wShiftCabin[1] * txOut.shiftCabR + gb.wTunnelBypass[1] * txOut.tunnelBypassR
+                                + st.wStarterStruct[1] * stOut.structR;
                     }
                     break;
                 }
@@ -4201,10 +4303,12 @@ public:
                     exh48R += bayExW * (0.58f * exhTurbR + 0.42f * exhTurbL);
                     dir48L += bayInW * (0.65f * inTurbL + 0.35f * inTurbR) + 0.82f * injSound + 0.68f * beltFric
                             + gb.wShiftCabin[2] * txOut.shiftCabL + gb.wGearUnder[2] * txOut.gearUnderL
-                            + gb.wDiffOrChain[2] * txOut.diffChainL + gb.wLash[2] * txOut.lash;
+                            + gb.wDiffOrChain[2] * txOut.diffChainL + gb.wLash[2] * txOut.lash
+                            + st.wStarterAir[2] * stOut.airL + st.wStarterStruct[2] * stOut.structL;
                     dir48R += bayInW * (0.65f * inTurbR + 0.35f * inTurbL) + 0.82f * injSound + 0.68f * beltFric
                             + gb.wShiftCabin[2] * txOut.shiftCabR + gb.wGearUnder[2] * txOut.gearUnderR
-                            + gb.wDiffOrChain[2] * txOut.diffChainR + gb.wLash[2] * txOut.lash;
+                            + gb.wDiffOrChain[2] * txOut.diffChainR + gb.wLash[2] * txOut.lash
+                            + st.wStarterAir[2] * stOut.airR + st.wStarterStruct[2] * stOut.structR;
                     break;
                 }
                 case MicPosition::DynoCell:
@@ -4212,10 +4316,12 @@ public:
                     exh48R += wMain * exhTurbR + wCross * exhTurbL;
                     dir48L += 0.38f * (0.6f * inTurbL + 0.4f * inTurbR) + 0.14f * injSound + 0.045f * beltFric
                             + gb.wShiftCabin[3] * txOut.shiftCabL + gb.wGearUnder[3] * txOut.gearUnderL
-                            + gb.wDiffOrChain[3] * txOut.diffChainL + gb.wLash[3] * txOut.lash;
+                            + gb.wDiffOrChain[3] * txOut.diffChainL + gb.wLash[3] * txOut.lash
+                            + st.wStarterAir[3] * stOut.airL + st.wStarterStruct[3] * stOut.structL;
                     dir48R += 0.38f * (0.6f * inTurbR + 0.4f * inTurbL) + 0.14f * injSound + 0.045f * beltFric
                             + gb.wShiftCabin[3] * txOut.shiftCabR + gb.wGearUnder[3] * txOut.gearUnderR
-                            + gb.wDiffOrChain[3] * txOut.diffChainR + gb.wLash[3] * txOut.lash;
+                            + gb.wDiffOrChain[3] * txOut.diffChainR + gb.wLash[3] * txOut.lash
+                            + st.wStarterAir[3] * stOut.airR + st.wStarterStruct[3] * stOut.structR;
                     break;
             }
         }
@@ -4302,7 +4408,7 @@ public:
         snap.gear = actualGear;
         snap.gearDropSeq = gearDropSeq;
         snap.ignitionOn = isAuto ? autoIgnition : ctrl.ignitionOn;
-        snap.starterActive = (health.protectedMode || (health.starterC < 190 && health.charge > 0))
+        snap.starterActive = (health.protectedMode || (health.starterC < 190 && health.charge > 0.02))
                           && !health.locked() && (isAuto ? autoStarterCrank : ctrl.starterHeld);
         snap.revLimiterActive = revLimiterCut;
         snap.shortFinalDrive = ctrl.shortFinalDrive;

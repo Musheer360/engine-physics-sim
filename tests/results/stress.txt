@@ -11,5 +11,5 @@ ui_clutch_rate 9.767s rpmMax=7377 float=0.00 F=18723N head/oil=92.3/107.5C gap=2
   [HEAT SOAK] road cooled IC=22.9C -> recovered T=906.5Nm
 heat_soak 39.000s rpmMax=6379 float=0.00 F=18814N head/oil=93.1/120.9C gap=46.0um oil=3.72bar knock=0.00 belt=44.4C slipMax=1.17m/s wear=0.00 clutch=20.3C 83.6kW scale=1.000 failure=0 gear=0 audioPeak=0.529 step=0.088 eventEnergy=0.000 sourceEnergy=0.002
 seized_skid 0.000s rpmMax=0 float=0.00 F=0N head/oil=89.8/97.8C gap=40.6um oil=0.00bar knock=0.00 belt=60.0C slipMax=0.00m/s wear=0.00 clutch=20.0C 0.0kW scale=1.000 failure=4 gear=0 audioPeak=0.000 step=0.000 eventEnergy=0.000 sourceEnergy=0.000
-damage_off_preserve 2.000s rpmMax=4556 float=0.00 F=9597N head/oil=91.2/104.0C gap=27.1um oil=5.50bar knock=0.00 belt=59.5C slipMax=0.00m/s wear=0.00 clutch=20.0C 0.0kW scale=0.055 failure=0 gear=0 audioPeak=0.132 step=0.029 eventEnergy=174.784 sourceEnergy=39.345
+damage_off_preserve 2.000s rpmMax=4556 float=0.00 F=9597N head/oil=91.2/104.0C gap=27.1um oil=5.50bar knock=0.00 belt=59.5C slipMax=0.00m/s wear=0.00 clutch=20.0C 0.0kW scale=0.055 failure=0 gear=0 audioPeak=0.130 step=0.030 eventEnergy=175.678 sourceEnergy=39.345
 stress failures=0

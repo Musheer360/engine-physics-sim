@@ -49,7 +49,7 @@
   F8 SVJ V12       : impacts=2 | coastLo=0.0546 tipLo=0.0810 liftLo=0.0362 | step=0.0075 | nan=0
 
 === GATE 6: Pinned P-Core 0 CPU Overhead Check ===
-  V8      : DynoHold=25.78% | RoadManual-G2=26.17% | TransmissionAcoustics-Only=0.195% of 1 core
-  SVJ-V12 : DynoHold=30.86% | RoadManual-G2=30.47% | TransmissionAcoustics-Only=0.098% of 1 core
+  V8      : DynoHold=25.78% | RoadManual-G2=26.95% | TransmissionAcoustics-Only=0.195% of 1 core
+  SVJ-V12 : DynoHold=30.47% | RoadManual-G2=30.86% | TransmissionAcoustics-Only=0.195% of 1 core
 
 gearbox_test failures=0
